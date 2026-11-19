@@ -1,10 +1,24 @@
 # UI Inspector AI — 测试索引
 
-状态：待配置技术栈和业务用例。
+状态：已登记导入前的现有用例与命令，新增用例按下方规则补充。
 
 | 用途/覆盖风险 | 脚本位置 | 运行命令 | 环境与前置条件 |
 |---|---|---|---|
-| 项目业务验证 | 待配置 | 待配置 | 隔离环境、专用测试身份；详见工程资源清单 |
+| 规则引擎与 AI 层单元测试 | `apps/server/test/` | `npm run test` | 无需服务；Node >= 20.11 |
+| 三 workspace 类型检查 | — | `npm run typecheck` | 依赖已安装 |
+| 前端生产构建 | `apps/web` | `npm run build` | 依赖已安装 |
+| 阶段 1 接口验收 | `scripts/smoke-stage1.mjs` | `node scripts/smoke-stage1.mjs` | 后端已启动 |
+| 阶段 2 巡检验收 | `scripts/smoke-stage2.mjs` | `node scripts/smoke-stage2.mjs` | 后端与演示靶站已启动 |
+| 阶段 3 规则验收 | `scripts/smoke-stage3.mjs` | `node scripts/smoke-stage3.mjs` | 后端与演示靶站已启动 |
+| 阶段 4 AI 诊断链路 | `scripts/smoke-stage4.mjs` | `node scripts/smoke-stage4.mjs` | 后端已启动，默认 mock 诊断 |
+| 阶段 4 AI 降级验收 | `scripts/smoke-stage4-degrade.mjs` | `node scripts/smoke-stage4-degrade.mjs` | 以无效 Key 启动独立 3002 实例 |
+| 阶段 4 真实 Key 诊断 | `scripts/smoke-stage4-real.mjs` | `node scripts/smoke-stage4-real.mjs` | 配置真实 AI Key，无 Key 自动跳过 |
+| 阶段 5 统计/报告/导出 | `scripts/smoke-stage5.mjs` | `node scripts/smoke-stage5.mjs` | 后端已启动且有巡检数据 |
+| 真实内网系统接入验收 | `scripts/smoke-real-system.mjs` | `node scripts/smoke-real-system.mjs` | 用户授权、白名单与测试账号已配置 |
+| 稳定性重复执行 | `scripts/stability-3x.mjs` | `node scripts/stability-3x.mjs` | 后端与靶站已启动 |
+| 真实系统复跑 | `scripts/rerun-real-system.mjs` | `node scripts/rerun-real-system.mjs` | 同真实系统验收前置条件 |
+| 演示数据准备 | `scripts/seed-demo.mjs` | `node scripts/seed-demo.mjs` | 后端已启动；会创建项目并发起巡检 |
+| 数据清理 | `scripts/reset-data.mjs` | `node scripts/reset-data.mjs [--all]` | 先确认数据归属；`--all` 连项目一起清 |
 
 新增、修改、执行测试前先读本索引及 [用例说明模板](TEST_CASE.md)。必要的可复用脚本存入 scripts；新增或调整脚本同步用途、命令、环境、前置条件与覆盖风险。缺陷修复补对应回归验证，测试规模与变更风险匹配。
 
