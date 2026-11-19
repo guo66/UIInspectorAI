@@ -1,0 +1,27 @@
+{
+  "name": "ui-inspector-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "UI Inspector AI — AI 智能 Web 页面巡检与异常诊断平台 (MVP)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm-run-all -p dev:server dev:web",
+    "dev:server": "npm run dev -w @uiai/server",
+    "dev:web": "npm run dev -w @uiai/web",
+    "start:server": "npm run start -w @uiai/server",
+    "build": "npm run build -w @uiai/web",
+    "test": "npm run test -w @uiai/server",
+    "typecheck": "npm run typecheck -w @uiai/shared && npm run typecheck -w @uiai/server && npm run typecheck -w @uiai/web"
+  },
+  "devDependencies": {
+    "npm-run-all2": "^7.0.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20.11"
+  }
+}

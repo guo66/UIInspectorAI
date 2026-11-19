@@ -1,0 +1,275 @@
+/* ============================================================
+   UI Inspector AI — 现代简约主题
+   设计令牌 + Element Plus 覆写 + 页面级排版
+   ============================================================ */
+
+:root {
+  /* 品牌与状态色 */
+  --uiai-accent: #4f46e5;
+  --uiai-accent-hover: #4338ca;
+  --uiai-success: #10b981;
+  --uiai-warning: #f59e0b;
+  --uiai-danger: #ef4444;
+
+  /* 中性色 */
+  --uiai-bg: #f6f7f9;
+  --uiai-surface: #ffffff;
+  --uiai-border: #ebedf0;
+  --uiai-border-soft: #f2f3f5;
+  --uiai-text: #111827;
+  --uiai-text-secondary: #6b7280;
+  --uiai-text-tertiary: #9aa1ac;
+
+  /* 圆角与阴影 */
+  --uiai-radius: 12px;
+  --uiai-radius-sm: 8px;
+  --uiai-shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --uiai-shadow-md: 0 8px 24px rgba(17, 24, 39, 0.08);
+
+  /* Element Plus 令牌覆写 */
+  --el-color-primary: #4f46e5;
+  --el-color-primary-light-3: #6e66ea;
+  --el-color-primary-light-5: #938cf0;
+  --el-color-primary-light-7: #bcb7f5;
+  --el-color-primary-light-8: #d0ccf8;
+  --el-color-primary-light-9: #eeecfd;
+  --el-color-primary-dark-2: #4038b8;
+  --el-color-success: #10b981;
+  --el-color-warning: #f59e0b;
+  --el-color-danger: #ef4444;
+  --el-text-color-primary: #111827;
+  --el-text-color-regular: #4b5563;
+  --el-text-color-secondary: #6b7280;
+  --el-text-color-placeholder: #9aa1ac;
+  --el-border-color: #e5e7eb;
+  --el-border-color-light: #ebedf0;
+  --el-border-color-lighter: #f2f3f5;
+  --el-fill-color-light: #f6f7f9;
+  --el-border-radius-base: 8px;
+  --el-font-size-base: 14px;
+  --el-bg-color-page: #f6f7f9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--uiai-text);
+  background: var(--uiai-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------------------------- 页面排版 ---------------------------- */
+
+.page {
+  padding: 24px 28px 40px;
+  max-width: 1560px;
+  margin: 0 auto;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+
+.page-desc {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--uiai-text-tertiary);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: var(--uiai-text-secondary);
+}
+
+.muted {
+  color: var(--uiai-text-tertiary);
+  font-size: 12.5px;
+}
+
+/* ---------------------------- 滚动条 ---------------------------- */
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d8dce3;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #c3c8d1;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------------------------- 卡片 ---------------------------- */
+
+.el-card {
+  border-radius: var(--uiai-radius);
+  border: 1px solid var(--uiai-border);
+  box-shadow: var(--uiai-shadow-sm);
+  background: var(--uiai-surface);
+}
+
+.el-card__header {
+  padding: 15px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--uiai-text);
+  border-bottom: 1px solid var(--uiai-border-soft);
+}
+
+.el-card__body {
+  padding: 20px;
+}
+
+/* 卡片内直接放表格时，去掉内边距让表格贴合卡片边缘 */
+.el-card__body:has(> .el-table) {
+  padding: 0;
+}
+
+.el-card__body:has(> .el-table) .el-table {
+  border-radius: 0 0 var(--uiai-radius) var(--uiai-radius);
+}
+
+/* ---------------------------- 表格 ---------------------------- */
+
+.el-table {
+  --el-table-border-color: var(--uiai-border-soft);
+  --el-table-header-bg-color: #fafbfc;
+  --el-table-row-hover-bg-color: #f8f9ff;
+  font-size: 13.5px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 500;
+  font-size: 12.5px;
+  color: var(--uiai-text-tertiary);
+  background: #fafbfc;
+  border-bottom: 1px solid var(--uiai-border-soft);
+}
+
+.el-table td.el-table__cell {
+  border-bottom: 1px solid var(--uiai-border-soft);
+}
+
+.el-table__inner-wrapper::before {
+  display: none;
+}
+
+/* ---------------------------- 表单与按钮 ---------------------------- */
+
+.el-button {
+  border-radius: var(--uiai-radius-sm);
+  font-weight: 500;
+}
+
+.el-button--primary {
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.24);
+}
+
+.el-button.is-link {
+  font-weight: 500;
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  border-radius: var(--uiai-radius-sm);
+  box-shadow: 0 0 0 1px #e5e7eb inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--uiai-accent) inset;
+}
+
+.el-tag {
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+/* 深色/浅色标签去掉描边更干净；plain 保留描边以区分层级 */
+.el-tag--dark,
+.el-tag--light {
+  border-color: transparent;
+}
+
+.el-dialog {
+  border-radius: 14px;
+}
+
+.el-dialog__header {
+  padding: 20px 24px 8px;
+  font-weight: 600;
+}
+
+.el-drawer__header {
+  margin-bottom: 0;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--uiai-border-soft);
+  font-weight: 600;
+  color: var(--uiai-text);
+}
+
+.el-drawer__body {
+  padding: 20px 24px 32px;
+}
+
+.el-descriptions__label.el-descriptions__cell.is-bordered-label {
+  color: var(--uiai-text-tertiary);
+  font-weight: 500;
+  background: #fafbfc;
+}
+
+.el-progress-bar__outer {
+  background: #f0f1f4;
+}
+
+.el-empty__description p {
+  color: var(--uiai-text-tertiary);
+  font-size: 13px;
+}
+
+.el-alert {
+  border-radius: var(--uiai-radius-sm);
+}
+
+.el-message-box {
+  border-radius: 14px;
+}

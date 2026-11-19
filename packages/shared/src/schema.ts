@@ -1,0 +1,299 @@
+import { z } from 'zod';
+import {
+  AI_STATUSES,
+  INSPECTION_STATUSES,
+  ISSUE_TYPES,
+  LOGIN_TYPES,
+  PAGE_STATUSES,
+  SEVERITIES,
+} from './constants.js';
+
+/* ---------------------------------- 基础 ---------------------------------- */
+
+export const SeveritySchema = z.enum(SEVERITIES);
+export const InspectionStatusSchema = z.enum(INSPECTION_STATUSES);
+export const PageStatusSchema = z.enum(PAGE_STATUSES);
+export const LoginTypeSchema = z.enum(LOGIN_TYPES);
+export const IssueTypeSchema = z.enum(ISSUE_TYPES);
+export const AiStatusSchema = z.enum(AI_STATUSES);
+
+export const IdSchema = z.string().min(1).max(64);
+
+/** 仅允许 http/https，禁止 javascript:/file: 等 */
+export const HttpUrlSchema = z
+  .string()
+  .trim()
+  .min(1, 'URL 不能为空')
+  .max(2048)
+  .refine((v) => {
+    try {
+      const u = new URL(v);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, '必须是合法的 http/https 地址');
+
+/* ---------------------------------- 项目 ---------------------------------- */
+
+export const RouteSchema = z.object({
+  name: z.string().trim().min(1, '页面名称不能为空').max(60),
+  path: z
+    .string()
+    .trim()
+    .min(1, '页面路径不能为空')
+    .max(500)
+    .refine((v) => v.startsWith('/') || /^https?:\/\//i.test(v), '页面路径需以 / 开头或为完整 URL'),
+});
+
+export const LoginConfigSchema = z.object({
+  usernameSelector: z.string().trim().max(300).optional(),
+  passwordSelector: z.string().trim().max(300).optional(),
+  submitSelector: z.string().trim().max(300).optional(),
+  successUrlPattern: z.string().trim().max(300).optional(),
+  successSelector: z.string().trim().max(300).optional(),
+  /**
+   * 登录后置步骤：按顺序点击的选择器（最多 5 步）。
+   * 用于"提交账号密码后还要选机构/同意协议/点确认"的两步或多步登录系统。
+   */
+  postLoginClicks: z.array(z.string().trim().min(1).max(300)).max(5).optional(),
+  cookies: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        value: z.string(),
+        domain: z.string().min(1),
+        path: z.string().default('/'),
+      }),
+    )
+    .optional(),
+  storageStateJson: z.string().max(200_000).optional(),
+});
+
+/** 项目字段基座：create 与 update 共用，避免 ZodEffects 无法 .partial() 的问题 */
+const ProjectBaseSchema = z.object({
+  name: z.string().trim().min(1, '项目名称不能为空').max(60),
+  baseUrl: HttpUrlSchema,
+  loginUrl: HttpUrlSchema.optional().or(z.literal('').transform(() => undefined)),
+  loginType: LoginTypeSchema.default('form'),
+  username: z.string().trim().max(120).optional(),
+  password: z.string().max(200).optional(),
+  loginConfig: LoginConfigSchema.optional(),
+  routes: z.array(RouteSchema).min(1, '至少配置一个巡检页面').max(100),
+  aiEnabled: z.boolean().default(true),
+});
+
+export const ProjectCreateSchema = ProjectBaseSchema.superRefine((val, ctx) => {
+  if (val.loginType === 'form') {
+    if (!val.loginUrl) {
+      ctx.addIssue({ code: 'custom', path: ['loginUrl'], message: '表单登录必须填写登录地址' });
+    }
+    if (!val.username) {
+      ctx.addIssue({ code: 'custom', path: ['username'], message: '表单登录必须填写测试账号' });
+    }
+    if (!val.password) {
+      ctx.addIssue({ code: 'custom', path: ['password'], message: '表单登录必须填写测试密码' });
+    }
+  }
+});
+
+/** 更新：所有字段可选；不传 password 表示保留原密码 */
+export const ProjectUpdateSchema = ProjectBaseSchema.partial();
+
+/** 对外暴露的项目（密码永不返回，仅返回是否已配置） */
+export const ProjectDtoSchema = z.object({
+  id: IdSchema,
+  name: z.string(),
+  baseUrl: z.string(),
+  loginUrl: z.string().nullable(),
+  loginType: LoginTypeSchema,
+  username: z.string().nullable(),
+  hasPassword: z.boolean(),
+  loginConfig: LoginConfigSchema.nullable(),
+  routes: z.array(RouteSchema),
+  aiEnabled: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  lastInspectionStatus: InspectionStatusSchema.nullable().optional(),
+  lastInspectionAt: z.string().nullable().optional(),
+});
+
+/* -------------------------------- 巡检任务 -------------------------------- */
+
+export const InspectionDtoSchema = z.object({
+  id: IdSchema,
+  projectId: IdSchema,
+  projectName: z.string().optional(),
+  status: InspectionStatusSchema,
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+  totalPages: z.number().int().nonnegative(),
+  passedPages: z.number().int().nonnegative(),
+  failedPages: z.number().int().nonnegative(),
+  issueCount: z.number().int().nonnegative(),
+  highCount: z.number().int().nonnegative(),
+  error: z.string().nullable(),
+  aiEnabled: z.boolean(),
+});
+
+export const InspectionProgressSchema = z.object({
+  id: IdSchema,
+  status: InspectionStatusSchema,
+  totalPages: z.number().int().nonnegative(),
+  donePages: z.number().int().nonnegative(),
+  currentPage: z.string().nullable(),
+  issueCount: z.number().int().nonnegative(),
+  highCount: z.number().int().nonnegative(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+
+/* -------------------------------- 页面结果 -------------------------------- */
+
+export const ConsoleEntrySchema = z.object({
+  type: z.enum(['error', 'warning', 'pageerror', 'info']),
+  text: z.string(),
+  url: z.string().optional(),
+  line: z.number().optional(),
+  ts: z.number().optional(),
+});
+
+export const NetworkEntrySchema = z.object({
+  url: z.string(),
+  method: z.string().optional(),
+  status: z.number().optional(),
+  resourceType: z.string().optional(),
+  failure: z.string().optional(),
+  durationMs: z.number().optional(),
+});
+
+export const DomSummarySchema = z.object({
+  title: z.string(),
+  htmlLen: z.number(),
+  nodeCount: z.number(),
+  visibleBlockCount: z.number(),
+  bodyTextLen: z.number(),
+  bodyTextSample: z.string(),
+  scrollWidth: z.number(),
+  clientWidth: z.number(),
+  scrollHeight: z.number(),
+  clientHeight: z.number(),
+  brokenImages: z.array(z.string()),
+  overflowElements: z.array(
+    z.object({
+      tag: z.string(),
+      id: z.string().optional(),
+      cls: z.string().optional(),
+      selector: z.string().optional(),
+      left: z.number(),
+      right: z.number(),
+    }),
+  ),
+  mainArea: z
+    .object({ selector: z.string().optional(), width: z.number(), height: z.number() })
+    .nullable(),
+});
+
+export const BBoxSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+export const PageResultDtoSchema = z.object({
+  id: IdSchema,
+  inspectionId: IdSchema,
+  url: z.string(),
+  routeName: z.string().nullable(),
+  status: PageStatusSchema,
+  httpStatus: z.number().nullable(),
+  loadMs: z.number().nullable(),
+  screenshotUrl: z.string().nullable(),
+  hasSnapshot: z.boolean(),
+  issueCount: z.number().int().nonnegative(),
+  error: z.string().nullable(),
+});
+
+/* --------------------------------- 异常 ---------------------------------- */
+
+export const RawIssueSchema = z.object({
+  ruleId: z.string(),
+  type: IssueTypeSchema,
+  severity: SeveritySchema,
+  title: z.string(),
+  description: z.string(),
+  selector: z.string().optional(),
+  elementTag: z.string().optional(),
+  elementText: z.string().optional(),
+  bbox: BBoxSchema.optional(),
+  evidence: z.record(z.unknown()).default({}),
+});
+export type RawIssue = z.infer<typeof RawIssueSchema>;
+
+export const IssueDtoSchema = z.object({
+  id: IdSchema,
+  inspectionId: IdSchema,
+  pageResultId: IdSchema,
+  projectId: IdSchema,
+  projectName: z.string().optional(),
+  url: z.string(),
+  ruleId: z.string(),
+  type: IssueTypeSchema,
+  severity: SeveritySchema,
+  title: z.string(),
+  description: z.string(),
+  selector: z.string().nullable(),
+  bbox: BBoxSchema.nullable(),
+  aiStatus: AiStatusSchema,
+  createdAt: z.string().optional(),
+});
+
+/* ------------------------------- AI 诊断 --------------------------------- */
+
+/** AI 结构化输出契约（必须通过校验，否则降级为 failed） */
+export const DiagnosisSchema = z.object({
+  isIssue: z.boolean(),
+  severity: SeveritySchema,
+  category: z.string().min(1).max(40),
+  title: z.string().min(1).max(120),
+  description: z.string().min(1).max(1000),
+  rootCause: z.string().max(1000),
+  suggestion: z.string().max(1500),
+  confidence: z.number().min(0).max(1),
+});
+export type DiagnosisOutput = z.infer<typeof DiagnosisSchema>;
+
+export const DiagnosisDtoSchema = DiagnosisSchema.extend({
+  id: IdSchema,
+  issueId: IdSchema,
+  model: z.string().nullable(),
+  latencyMs: z.number().nullable(),
+  createdAt: z.string(),
+});
+
+/* -------------------------------- API 包装 -------------------------------- */
+
+export const ApiErrorBodySchema = z.object({
+  ok: z.literal(false),
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    details: z.unknown().optional(),
+  }),
+});
+
+export type ApiSuccess<T> = { ok: true; data: T };
+export type ApiFailure = z.infer<typeof ApiErrorBodySchema>;
+export type ApiResponse<T> = ApiSuccess<T> | ApiFailure;
+
+/* -------------------------------- 首页统计 -------------------------------- */
+
+export const OverviewStatsSchema = z.object({
+  projectCount: z.number().int().nonnegative(),
+  inspectionCount: z.number().int().nonnegative(),
+  issueCount: z.number().int().nonnegative(),
+  highIssueCount: z.number().int().nonnegative(),
+  recentInspections: z.array(InspectionDtoSchema).max(10),
+  severityDistribution: z.array(z.object({ severity: SeveritySchema, count: z.number().int() })),
+});
