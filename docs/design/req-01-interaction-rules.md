@@ -172,7 +172,9 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 8. 提交判定三项修（M1/M2/M3，口径见 §9-8-10〜§9-8-12）的交付与验收门（架构师 2026-11-23 补充裁定，载体为 `#7` 验收第 8 条）：
    - 三项在**同一笔提交**内完成，不拆分独立提交；
    - 交付提交须**包含且不少于**以下路径：`apps/server/src/modules/interaction/submit.ts`、`apps/server/src/modules/rules/formSubmit.ts`、`apps/server/test/rules-submit.test.ts`、`packages/shared/src/enhancement.ts`、`scripts/smoke-submit.mjs`、`seed/mock-site/server.mjs`、`scripts/TEST_INDEX.md`。多出的路径（T8 聚合脚本与阶段 A 文档）不构成不通过，但须逐条说明归属，不得夹带他人未审改动；
-   - `/p5` 登入 `scripts/TEST_INDEX.md` 须给出运行命令、环境变量（含 `AI_ENABLED`、`AI_PROVIDER`）、端口与前置条件；只写探针名视为未登记；
+   - `scripts/TEST_INDEX.md` 须登记 `/p5`、`/submit-get-abort`、`/submit-write-nav` 三条探针（或在条目内写明各自依赖的靶页），并给出运行命令、环境变量（含 `AI_ENABLED`、`AI_PROVIDER`）、端口与前置条件；只写探针名视为未登记；
+   - **`explicitError` 面判据**（`/p5` 第二断言）：写入文案须命中 `EXPLICIT_ERROR_PATTERN`；先证明该文案已写入 `aria-live="off"` 区的 DOM（读该元素 `textContent` 或靶站回执端点），再判四元组 `no-feedback` + `feedback.kind=none` + 无 `explicitError` 字段 + 1 条 high——“排除”与“没写”只能靠 DOM 证据区分；两次点击须在步骤 id 或目标按钮上可区分，两条 outcome 各自可归属。走实跑，仅在实测两条路径都不可行时才允许记「本轮未验证」，且交付文档不得写成已覆盖；
+   - **实现范围硬约束**：只允许修改采集脚本中 `aria-live="off"` 的判定条件；反馈区选择器 `[role="status"],[role="alert"],[aria-live]` 不得收窄——收窄会让仅带 `role` 而无 `aria-live` 的元素整体退出反馈区，而现有对照页（`/submit-ok` 的 status/err 元素均带 `aria-live="polite"`）拦不住这类走形。确需改动须先在本话题说明并补「仅 `role=status/alert`、无 `aria-live` 属性仍计入反馈」用例；
    - 判定在**干净检出**执行（`git worktree add --detach <交付提交>`），交付节点给出可达提交 ID（`git merge-base --is-ancestor <sha> HEAD` 成立）与 `git show --stat <sha>`；
    - **重试证据**：脚本内置重试且首轮失败（如巡检 `failed` 且 0 页面）时，交付节点与 `docs/acceptance.md` 须写明首轮现象、重试次数、是否稳定重现；3 轮中任一轮依赖重试，稳定性结论标注“含重试”，不得以最终汇总行替代稳定性证据；干净检出可稳定复现首轮失败时按缺陷记录并列入已知限制。
 
