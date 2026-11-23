@@ -407,3 +407,11 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
 4. **证据完整性声明**：一旦证据文件被改写，须在报告中声明「该文件内容已非原始采集，不可用于逐字节比对」，结论以 `ACCEPTANCE.md` 与节点为准。
 5. **本节曾被误删并恢复**：本节自提交 `bf5f1d5`（15:12:58）入档，随后被并发写入覆盖丢失，由架构师按该提交原文恢复（入口 `df80269` 之后的修复提交）；原标「15:40」系超前时间戳，按提交时间改为 15:12。恢复时同步修正其第 1 条内「15:35」为「同日一次批量替换」（不以时钟点记不可复现事件）。
 
+
+### B.14 AI 外发核查补记与修复清单（2026-11-23 15:45，架构师；按外发审计方法复核代码）
+
+1. **调用链与门控（实测）**：调用点为 `apps/server/src/modules/ai/client.ts:27`（`POST {baseUrl}/chat/completions`），门控为 `runner.ts:260` 的 `inspection.aiEnabled && isAiUsable()`；`config.ts:31` 的 `AI_ENABLED` 默认为 **true**，项目级 `aiEnabled` 亦为独立开关——任一层漏设即触发外发，因此**前置回读断言**（health + project + inspection 三处 `aiEnabled=false`）是唯一可靠防线，本轮 run-2 已按此执行。
+2. **载荷范围（实测）**：prompt 只插入 `summarizeDom`/`summarizeConsole`/`summarizeNetwork`/`summarizeEvidence` 的结构化摘要，issue 标题截断 40 字、修复历史截断 2000 字；**不发送整页 HTML、截图、Cookie 与凭据**。
+3. **审计字段缺口（finding）**：现库只记 `inspection.ai_enabled` 与 `issues.ai_status`，**无 provider、model 名、请求字符数、目标主机**；因此事后无法自证外发内容与体量，只能依据服务端日志的 401 记录判定“已发起、被拒、未产出”。
+4. **修复清单（后续需求）**：①敏感目标标记 + 两层默认关闭（配置与实体）；②外发审计字段（attempted/provider/model/chars/target，不含正文）；③启动时若 AI 开启且白名单含外部主机则 WARN；④脱敏仅作第二道防线，主防线是“敏感目标不外发”。
+5. **demo 证据口径**：`aiStatus=mock` 的记录是模板文本，不得作为模型产出展示；真实模型名且有耗时的记录才可作为历史产出证据（且不得为此新增外发）。
