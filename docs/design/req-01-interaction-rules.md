@@ -196,4 +196,4 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 
 9. **上条 ① 的选择顺序**：窗口内先取同源 xhr/fetch 且方法为写（POST/PUT/PATCH/DELETE）的**首个**请求作为提交请求；只有窗口内不存在写方法成功响应时，才降级取失败响应判 `request-failed`。据此「成功写请求 + 同窗口无关失败请求」判 `ok`，不产生缺陷。
 
-10. **`aria-live="off"` 区域不算反馈区**：该取值表示不播报，其文本变化不计入 `visibleFeedback`、`feedback.kind` 与 `explicitError`。上条第 ② 项与 §6 可见反馈表中「`aria-live` 区域内文本变化」均按此限定执行（2026-11-23 T6 返修 P2）。
+10. **`aria-live="off"` 区域不算反馈区**：该取值表示不播报，其文本变化不计入 `visibleFeedback`、`feedback.kind` 与 `explicitError`。判定粒度与例外：该判断只作用于**声明了 `aria-live="off"` 的元素本身**，其子元素各自按自身属性判断；若同一元素**同时**声明 `role="alert"` 或 `role="status"`，则按显式角色语义计入（作者显式标注优先）。上条第 ② 项与 §6 可见反馈表中「`aria-live` 区域内文本变化」均按此限定执行（2026-11-23 T6 返修 P2；`b5bc7be` 实现即此口径）。
