@@ -61,10 +61,10 @@ interface ApiResponseSample {
 
 | 编号 | 条件 | 缺陷 | 严重度 |
 | --- | --- | --- | --- |
-| A1 | content-type 含 `json` 或 body 去空白后以 `{`/`[` 开头，且 `JSON.parse` 失败，且未截断 | 接口返回非法 JSON | high |
+| A1 | `status` 为 2xx 且 content-type 含 `json` 或 body 去空白后以 `{`/`[` 开头，且 `JSON.parse` 失败，且未截断 | 接口返回非法 JSON | high |
 | A2 | `status` 为 2xx，`bodyBytes === 0`，content-type 含 `json` 或期望匹配该 URL | 接口空响应体 | high |
 | A3 | content-type 含 `text/html`，或 body 去空白后以 `<!doctype`/`<html` 开头，且 `status` 为 2xx | 接口返回 HTML（疑似会话失效） | high |
-| A4 | 命中某条期望，按 `requiredFields` 逐项取值后类型不符或缺失 | 接口结构不符合期望 | 期望配置的 `severity`，默认 high |
+| A4 | `status` 为 2xx 且命中某条期望，按 `requiredFields` 逐项取值后类型不符或缺失 | 接口结构不符合期望 | 期望配置的 `severity`，默认 high |
 
 补充约束：
 
@@ -73,7 +73,7 @@ interface ApiResponseSample {
 3. A3 对 3xx/4xx 的 HTML 响应不报（重定向与错误页由 R8 覆盖），仅报 2xx 出现 HTML 的情况；跨域不可读不报。
 4. A4 的路径解析：`a.b.c` 以 `.` 分割；数字段视为数组下标；空数组取值允许 `length`。类型映射：`string`/`number`/`boolean`/`object`（非 null 非数组）/`array`。数字段遇到非数组、对象缺失键均判不符。
 5. 同一 URL + 同一判定编号在一次巡检中只报一条；同一 URL 命中多条时合并为一条缺陷，`evidence.violations` 列出全部编号（例如同时空响应体与字段不符只报一次）。
-6. 单页上报条数 ≤3（按 `status` 非 2xx 优先、命中期望优先、其余按出现顺序）。
+6. 单页上报条数 ≤3：R11 只在 2xx 上判定（非 2xx 归 R8），因此不存在“非 2xx 优先”的排序；取序为命中期望者优先，其余按接口首次出现顺序。
 
 ## 4 与既有规则的关系
 
@@ -170,4 +170,6 @@ interface ApiResponseSample {
 1. 只覆盖 XHR/fetch；表单原生提交（navigation）与 WebSocket 不在范围。
 2. 不校验响应头约定（除 content-type 判定 HTML/JSON）。
 3. 不推断接口契约，字段期望需人工配置。
-4. 单页网络记录上限 200 条（沿用现有上限），超出后不再读体，可能漏检尾部接口；已在证据中记录 `network_truncated` 供排查。
+4. 单页网络记录上限 200 条（沿用现有上限），超出后不再读体，尾部接口可能漏检且当前**无专门标记**（设计早期写作 `network_truncated`，实现未落该字段）；排查时只能看 `network_log` 条数与 `bodyLen` 缺失情况。是否补标记归 T8 与后续加固评估。
+5. 响应体为 `null`（Playwright 对 opaque 等响应返回 null）时按空体处理（`body ?? Buffer.alloc(0)`，`bodyBytes=0`、`unreadable=false`）。若 content-type 仍可见为 `json`，该路径会被判 A2；实测 no-cors 跨域探针因 content-type 不可见而不误报，真正不可读（读体抛错/超时）路径才标 `unreadable`。区分 null 与空体属可选加固。
+6. `evidence.expected` 仅在 A4 命中时置真；期望 URL 只命中 A3/A2 时不体现“命中期望”，排查时需对照 `api_expectations` 配置自查。
