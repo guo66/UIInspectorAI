@@ -353,7 +353,23 @@ try {
   const rRestored = await runRound(project.id);
   const restoredPage = pageOf(rRestored.pages, '布局巡检');
   const restoredIssues = issuesOf(rRestored.issues, restoredPage, 'visual-change');
-  check('恢复默认阈值后重新上报 1 条', restoredIssues.length === 1, restoredIssues.length);
+  // 探针：该断言曾出现「差异一直在、只本轮没上报」。只记计数无法区分
+  // 「未比对」与「比对了但被阈值/抑制态挡住」，故一并记录该轮的差分结果与生效配置。
+  const configAfterRestore = (await req('GET', `/api/projects/${project.id}`)).json?.data?.visualConfig;
+  check('恢复默认阈值后重新上报 1 条', restoredIssues.length === 1,
+    pageGuardDetail(rRestored.pages, '布局巡检', restoredPage, {
+      issues: restoredIssues.length,
+      diffPixels: restoredPage?.visualDiff?.diffPixels ?? null,
+      status: restoredPage?.visualDiff?.status ?? null,
+      suppressed: restoredPage?.visualDiff?.suppressed ?? null,
+      suppressedBy: restoredPage?.visualDiff?.suppressedBy ?? null,
+      configAfterRound: {
+        threshold: configAfterRestore?.threshold ?? null,
+        minClusterPixels: configAfterRestore?.minClusterPixels ?? null,
+        enabled: configAfterRestore?.enabled ?? null,
+      },
+      inspectionStatus: rRestored.progress?.status ?? null,
+    }));
 
   /* ------------------- 5. 基线来源校验（T2 审查 P3）与人工覆盖 ------------------- */
   const wrongPage = pageOf(rRestored.pages, '系统设置');

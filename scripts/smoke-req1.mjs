@@ -307,7 +307,7 @@ for (const r of invalidRounds) {
   const text = (r.invalidSuites ?? []).map((s) => `${s.script}: ${s.invalidReason || 'exit=3'}`).join('；');
   console.log(`  R${r.round}: 无效轮（${text}，不计入签名）`);
 }
-console.log(`签名一致：${identical ? '是' : '否'}`);
+console.log(`签名一致：${signatureComparable ? (identical ? '是' : '否') : '不适用（有效轮 <3，未达签名可比轮数门槛）'}`);
 console.log(`签名判定：${signatureClaim}`);
 
 const failedSuites = last.filter((r) => (r.fail > 0 || (r.exitCode !== 0 && !r.invalid)));
