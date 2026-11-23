@@ -6,6 +6,8 @@ AI 智能 Web 页面巡检与异常诊断平台（MVP）。
 
 当前进度：**阶段 0~6 全部完成并实测验收（100%）**。已接入真实 DeepSeek 模型与真实内网系统，详见 `docs/progress.md` 与 `docs/acceptance.md`。
 
+req#1「巡检增强」在既有 8 条规则之上新增四类确定性检测（R9 视觉基线差异、R10 点击无响应、R11 接口响应结构、R12 表单提交异常），四类能力的实测数据与已知限制见 [`docs/acceptance.md`](docs/acceptance.md) A7 节；设计依据见 [`docs/design/req-01-inspection-enhancement.md`](docs/design/req-01-inspection-enhancement.md) 及各分册。
+
 ---
 
 ## 技术栈
@@ -108,6 +110,11 @@ AI_API_KEY=sk-***
 | `node scripts/smoke-stage4-real.mjs` | 真实 Key 诊断验收（无 Key 自动跳过） |
 | `node scripts/smoke-real-system.mjs` | 真实内网系统（心吉康平台「工作台」）接入验收 |
 | `node scripts/smoke-stage5.mjs` | 阶段 5 统计/报告/导出验收 |
+| `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-visual.mjs` | 视觉基线差异 R9 冒烟（40 项断言，需服务 + 靶站） |
+| `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-api-structure.mjs` | 接口响应结构 R11 冒烟（32 项断言） |
+| `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-click.mjs` | 点击无响应 R10 冒烟（36 项断言，含安全门与四信号） |
+| `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-submit.mjs` | 表单提交 R12 冒烟（49 项断言，含 M1/M2/M3 三项提交判定用例；M3 覆盖成功文案与 `explicitError` 两面） |
+| `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-req1.mjs --rounds 3` | 四类能力聚合回归：一次跑通 R9~R12 并做 3 轮签名比对 |
 | `node scripts/seed-demo.mjs` | 准备演示数据（创建一个项目并跑完整巡检） |
 | `node scripts/reset-data.mjs [--all]` | 清理巡检数据与产物（`--all` 连项目一起清） |
 | `npm run test` | 规则引擎 + AI 层单元测试（Vitest） |

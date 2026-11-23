@@ -88,6 +88,18 @@ async function waitInspection(inspectionId) {
 }
 
 async function runRound(projectId, options = {}) {
+  // 冷启动/并发下首轮可能整轮 failed 且 0 页面（TEST_INDEX 已登记该现象）：自动重试一次再断言
+  let round = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    round = await runRoundOnce(projectId, options);
+    const empty = (round.pages ?? []).length === 0;
+    if (!(round.progress?.status === 'failed' && empty)) return round;
+    if (attempt === 0) console.log('[retry] 首轮巡检 failed 且 0 页面，重跑一次');
+  }
+  return round;
+}
+
+async function runRoundOnce(projectId, options = {}) {
   const started = await call('POST', `/api/projects/${projectId}/inspections`);
   if (started.status !== 202) throw new Error(`发起巡检失败：${started.status}`);
   const inspectionId = started.json.data.inspectionId;
@@ -236,6 +248,77 @@ try {
       request: navLog.request,
     });
   check('整页提交零 form-submit 缺陷（不判 no-request）', navRound.formIssues.length === 0, navRound.formIssues.length);
+
+  /* ---------- 5e. T8/M1：仅同源 GET 断连 → no-request（high），不得报 request-failed ---------- */
+  const getAbortProject = await createProject(
+    [{ type: 'submit', selector: '#submit-get-abort', label: '提交-GET断连', routePath: '/submit-get-abort' }],
+    { routes: [{ name: '提交仅GET', path: '/submit-get-abort' }] },
+  );
+  const getAbortRound = await runRound(getAbortProject.id, { routeName: '提交仅GET' });
+  const getAbortLog = getAbortRound.submitLogs[0] ?? {};
+  check('M1 仅同源 GET 断连 → outcome=no-request（非 request-failed）',
+    getAbortLog.outcome === 'no-request', getAbortLog);
+  check('M1 reason=no-write-request 且弱候选不带 failure',
+    getAbortLog.reason === 'no-write-request' && !getAbortLog.request?.failure, {
+      reason: getAbortLog.reason,
+      request: getAbortLog.request,
+    });
+  check('M1 命中 1 条 high form-submit（类别与严重度正确）',
+    getAbortRound.formIssues.length === 1 && getAbortRound.formIssues[0]?.severity === 'high', {
+      count: getAbortRound.formIssues.length,
+      severity: getAbortRound.formIssues[0]?.severity,
+    });
+
+  /* ---------- 5f. T8/M2：写方法 500 + 导航 → 按响应定性报缺陷（不静默 unobservable） ---------- */
+  const writeNavProject = await createProject(
+    [{ type: 'submit', selector: '#submit-write-nav', label: '提交-500后跳转', routePath: '/submit-write-nav' }],
+    { routes: [{ name: '提交写后跳转', path: '/submit-write-nav' }] },
+  );
+  const writeNavRound = await runRound(writeNavProject.id, { routeName: '提交写后跳转' });
+  const writeNavLog = writeNavRound.submitLogs[0] ?? {};
+  check('M2 写方法 500 后导航 → outcome 为失败类（非 unobservable）',
+    ['error-no-feedback', 'request-failed'].includes(writeNavLog.outcome), writeNavLog);
+  check('M2 记录写方法 500 响应元数据',
+    writeNavLog.request?.method === 'POST' && writeNavLog.request?.status === 500, writeNavLog.request);
+  check('M2 命中 1 条 high form-submit（不静默吞掉）',
+    writeNavRound.formIssues.length === 1 && writeNavRound.formIssues[0]?.severity === 'high', {
+      count: writeNavRound.formIssues.length,
+      severity: writeNavRound.formIssues[0]?.severity,
+    });
+
+  /* ---------- 5g. T8/M3：role=status + aria-live="off" 不计入反馈（成功面 + explicitError 面） ---------- */
+  // 先清空 DOM 写入回执，确保下面的「文案确实写进 DOM」断言只归因于本轮两次点击
+  await fetch(`${MOCK}/api/mock/p5-text`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ reset: true }),
+  }).catch(() => {});
+  const p5Project = await createProject(
+    [
+      { type: 'submit', selector: '#p5-submit', label: '提交-关闭播报区-成功文案', routePath: '/p5' },
+      { type: 'submit', selector: '#p5-submit-err', label: '提交-关闭播报区-错误文案', routePath: '/p5' },
+    ],
+    { routes: [{ name: '关闭播报区', path: '/p5' }] },
+  );
+  const p5Round = await runRound(p5Project.id, { routeName: '关闭播报区' });
+  const [p5OkLog, p5ErrLog] = p5Round.submitLogs;
+  const p5Writes = (await fetch(`${MOCK}/api/mock/p5-text`).then((r) => r.json()).catch(() => null))?.writes ?? [];
+  check('M3 DOM 证据：成功文案与错误关键词文案均已实际写入 off 区（排除≠没写）',
+    p5Writes.includes('保存成功') && p5Writes.some((t) => /(错误|失败|异常|请重试|不能为空|必填|不合法|无权限)/.test(t)),
+    p5Writes);
+  check('M3 aria-live=off 区域写入成功文案仍判 no-feedback（不计为反馈）',
+    p5OkLog?.outcome === 'no-feedback', p5OkLog);
+  check('M3 off 区写入错误关键词文案仍判 no-feedback（explicitError 面同样排除）',
+    p5ErrLog?.outcome === 'no-feedback', p5ErrLog);
+  check('M3 两步 feedback.kind=none 且无 explicitError',
+    (p5OkLog?.feedback?.kind ?? 'none') === 'none' && p5OkLog?.feedback?.explicitError !== true
+      && (p5ErrLog?.feedback?.kind ?? 'none') === 'none' && p5ErrLog?.feedback?.explicitError !== true,
+    { ok: p5OkLog?.feedback, err: p5ErrLog?.feedback });
+  check('M3 两步各命中 1 条 high form-submit（单页 2 条）',
+    p5Round.formIssues.length === 2 && p5Round.formIssues.every((i) => i.severity === 'high'), {
+      count: p5Round.formIssues.length,
+      severity: p5Round.formIssues.map((i) => i.severity),
+    });
 
   /* ------------------------- 6. 单页最多 2 条 ------------------------- */
   const capProject = await createProject([

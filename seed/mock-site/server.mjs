@@ -242,6 +242,10 @@ const EMPTY = `<!doctype html>
  */
 let layoutVariant = 1;
 
+/** 关闭播报区（/p5）的 DOM 写入回执：页面回报 off 区实际文本，供冒烟断言“文案确实写进了 DOM” */
+let p5Writes = [];
+
+
 const LAYOUT_PAGE = () => {
   const v2 = layoutVariant === 2;
   const bannerHeight = v2 ? 168 : 96;
@@ -410,6 +414,72 @@ const SUBMIT_NAV = LAYOUT('提交（整页表单）', `
 </form>
 `);
 
+// T8/M1 复现：按钮只发同源 GET 且服务端断连 → 无写方法请求，应判 S1 no-request（不得报 request-failed）
+const SUBMIT_GET_ABORT = LAYOUT('提交（仅 GET 断连）', `
+<h1>提交（仅 GET 断连） <span class="badge">M1</span></h1>
+<div class="card" style="max-width:520px">
+  <div class="k">说明</div>
+  <p class="hint">按钮只发一个同源 GET，服务端直接断连：窗口内没有写方法请求，应判“提交未发出请求”。</p>
+  <div style="margin-top:8px"><button id="submit-get-abort" type="button">提交（GET 断连）</button></div>
+</div>
+<script>
+document.getElementById('submit-get-abort').addEventListener('click', function () {
+  fetch('/api/abort-get').then(function () {}).catch(function () {});
+});
+</script>
+`);
+
+// T8/M2 复现：写方法 500 后整页跳转 → 已观测写方法响应，导航不得遮蔽判定（不得静默 unobservable）
+const SUBMIT_WRITE_NAV = LAYOUT('提交（写请求后跳转）', `
+<h1>提交（写请求后跳转） <span class="badge">M2</span></h1>
+<div class="card" style="max-width:520px">
+  <div class="k">说明</div>
+  <p class="hint">POST 返回 500 后整页跳转：导航发生前已收到写方法响应，应按响应定性报缺陷。</p>
+  <div style="margin-top:8px"><button id="submit-write-nav" type="button">提交（500 后跳转）</button></div>
+</div>
+<script>
+document.getElementById('submit-write-nav').addEventListener('click', function () {
+  fetch('/api/submit-500', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    .then(function () { setTimeout(function () { window.location.href = '/submit-ok'; }, 300); })
+    .catch(function () {});
+});
+</script>
+`);
+
+// T8/M3 复现：role=status + aria-live="off" 的反馈区不计入反馈（点击写入成功文案仍应判 no-feedback）。
+// 两个按钮分别把成功文案与命中错误关键词的文案写入同一 off 区，并把该区实际 DOM 文本回报给
+// /api/mock/p5-text，供冒烟区分“文案被排除”与“文案根本没写”。
+const SUBMIT_LIVE_OFF = LAYOUT('提交（关闭播报区）', `
+<h1>提交（关闭播报区） <span class="badge">M3</span></h1>
+<div class="card" style="max-width:520px">
+  <div class="k">说明</div>
+  <p class="hint">按钮提交成功后把文案写入带 aria-live="off" 的 role=status 区域：该区域显式关闭播报，其文本变化不得算作可见反馈或显式错误提示。</p>
+  <div id="p5-live" role="status" aria-live="off" style="font-size:13px;min-height:18px"></div>
+  <div style="margin-top:8px"><button id="p5-submit" type="button">提交（关闭播报区）</button></div>
+  <div style="margin-top:8px"><button id="p5-submit-err" type="button">提交（关闭播报区·错误文案）</button></div>
+</div>
+<script>
+function p5Write(text) {
+  document.getElementById('p5-live').textContent = text;
+  fetch('/api/mock/p5-text', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: document.getElementById('p5-live').textContent }),
+  }).catch(function () {});
+}
+document.getElementById('p5-submit').addEventListener('click', function () {
+  fetch('/api/submit-ok', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    .then(function () { p5Write('保存成功'); })
+    .catch(function () {});
+});
+document.getElementById('p5-submit-err').addEventListener('click', function () {
+  fetch('/api/submit-ok', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    .then(function () { p5Write('提交失败：请重试'); })
+    .catch(function () {});
+});
+</script>
+`);
+
 /* ------------- req#1 T4：接口响应结构缺陷页（每页只触发一类判定） ------------- */
 
 // 缺陷 9：接口结构异常导致主内容区为空（A4 期望字段不符 + R1 白屏联动）
@@ -520,6 +590,7 @@ const PROTECTED = new Set([
   '/dashboard', '/orders', '/reports', '/settings', '/overlap', '/empty', '/clipped', '/slow', '/layout',
   '/api-broken', '/api-invalid', '/api-empty-body', '/api-html-body', '/api-large', '/no-response',
   '/submit-ok', '/submit-broken', '/submit-noise', '/submit-stale', '/submit-nav',
+  '/submit-get-abort', '/submit-write-nav', '/p5',
 ]);
 
 const server = http.createServer((req, res) => {
@@ -595,6 +666,43 @@ const server = http.createServer((req, res) => {
     req.on('end', () => html(res, LAYOUT('提交完成', '<h1>提交完成</h1><p class="hint">整页表单提交已完成（本页为导航落地页）。</p>')));
     return;
   }
+  if (pathname === '/api/submit-500' && req.method === 'POST') {
+    // 写方法 500：用于复现“已观测写响应 + 随后导航”应按响应定性（M2）
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => json(res, 500, { ok: false, message: '服务异常，请稍后重试' }));
+    return;
+  }
+  if (pathname === '/api/abort-get') {
+    // 同源 GET 在传输层失败（直接断连）：复现“仅 GET 弱候选”不继承 failure（M1）
+    // Connection: close 避免销毁复用中的长连接，拖垮同页其他请求/后续导航
+    try {
+      res.setHeader('Connection', 'close');
+      res.destroy();
+    } catch { /* 已关闭 */ }
+    return;
+  }
+
+  // 关闭播报区（/p5）DOM 写入回执：页面回报 off 区实际文本，供冒烟断言“文案确实写进了 DOM”（不是没写）
+  if (pathname === '/api/mock/p5-text') {
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        let payload = {};
+        try { payload = JSON.parse(body || '{}'); } catch { /* ignore */ }
+        if (payload.reset === true) p5Writes = [];
+        else if (typeof payload.text === 'string') {
+          p5Writes.push(payload.text);
+          if (p5Writes.length > 20) p5Writes.shift();
+        }
+        json(res, 200, { writes: p5Writes });
+      });
+      return;
+    }
+    if (req.method === 'GET') return json(res, 200, { writes: p5Writes });
+    return json(res, 405, { error: 'method not allowed' });
+  }
 
   // 视觉比对靶页变体切换（供冒烟脚本使用，不要求登录态）
   if (pathname === '/api/mock/layout') {
@@ -644,6 +752,9 @@ const server = http.createServer((req, res) => {
   if (pathname === '/submit-noise') return html(res, SUBMIT_NOISE);
   if (pathname === '/submit-stale') return html(res, SUBMIT_STALE);
   if (pathname === '/submit-nav') return html(res, SUBMIT_NAV);
+  if (pathname === '/submit-get-abort') return html(res, SUBMIT_GET_ABORT);
+  if (pathname === '/submit-write-nav') return html(res, SUBMIT_WRITE_NAV);
+  if (pathname === '/p5') return html(res, SUBMIT_LIVE_OFF);
   if (pathname === '/api-broken') return html(res, API_BROKEN);
   if (pathname === '/api-invalid') return html(res, API_INVALID);
   if (pathname === '/api-empty-body') return html(res, API_EMPTY_BODY);

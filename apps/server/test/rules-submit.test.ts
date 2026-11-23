@@ -1,6 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ConsoleEntry, DomSummary, InteractionStepLog, NetworkEntry, RawIssue } from '@uiai/shared';
-import { classifySubmit, diffLiveText, isNavigationFacts, pickSubmitRequest } from '../src/modules/interaction/submit.js';
+import {
+  classifySubmit,
+  diffLiveText,
+  isNavigationFacts,
+  pickSubmitRequest,
+  pickSubmitRequestDetailed,
+  shouldSuppressForNavigation,
+} from '../src/modules/interaction/submit.js';
 import { runRules, rules } from '../src/modules/rules/index.js';
 import type { RuleContext } from '../src/modules/rules/types.js';
 
@@ -376,5 +384,107 @@ describe('整页提交判定（设计 §9-7）', () => {
 
   it('无 document 请求且 URL 未变 → 正常判定', () => {
     expect(isNavigationFacts({ documentRequest: false, urlChanged: false, requestSent: true })).toBe(false);
+  });
+});
+
+describe('T6 复审 M1：GET 弱候选不继承失败（设计 §9-8-11）', () => {
+  const origin = 'http://127.0.0.1:18072';
+  const feedbackNone = { kind: 'none' as const, changed: false };
+
+  it('仅同源 GET 断连 → 弱候选不带 failure，判定 S1 no-request', () => {
+    const pick = pickSubmitRequestDetailed(
+      [{ url: `${origin}/api/abort`, resourceType: 'fetch', method: 'GET', failure: 'net::ERR_EMPTY_RESPONSE' } as NetworkEntry],
+      origin,
+    );
+    expect(pick.write).toBe(false);
+    expect(pick.request?.failure).toBeUndefined();
+    const classified = classifySubmit({
+      requestSent: true,
+      request: pick.request,
+      writeRequest: false,
+      visibleFeedback: false,
+      feedback: feedbackNone,
+    });
+    expect(classified).toMatchObject({ outcome: 'no-request', rule: 'S1' });
+    // 缺陷侧严重度为 high（formSubmit 规则映射），非 request-failed 的 medium
+    const issues = runRules(ctx({
+      url: 'http://127.0.0.1:18072/submit-get-abort',
+      interactions: [submitLog({ routePath: '/submit-get-abort', outcome: 'no-request', reason: 'no-write-request', request: pick.request })],
+    }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ ruleId: 'R12_form_submit', severity: 'high', type: 'form-submit' });
+  });
+
+  it('按 form.action + method 匹配：无关写请求在前仍选中表单目标', () => {
+    const pick = pickSubmitRequestDetailed(
+      [
+        { url: `${origin}/api/other`, resourceType: 'fetch', method: 'POST', status: 204 } as NetworkEntry,
+        { url: `${origin}/api/submit-ok`, resourceType: 'fetch', method: 'POST', status: 200 } as NetworkEntry,
+      ],
+      origin,
+      { actionPath: '/api/submit-ok', method: 'POST' },
+    );
+    expect(pick.write).toBe(true);
+    expect(pick.request).toMatchObject({ url: `${origin}/api/submit-ok`, status: 200 });
+  });
+
+  it('写方法存在时不退弱候选，即使 GET 有更早响应', () => {
+    const pick = pickSubmitRequestDetailed(
+      [
+        { url: `${origin}/api/list`, resourceType: 'fetch', method: 'GET', status: 200 } as NetworkEntry,
+        { url: `${origin}/api/submit-ok`, resourceType: 'fetch', method: 'POST', failure: 'net::ERR_CONNECTION_RESET' } as NetworkEntry,
+      ],
+      origin,
+    );
+    expect(pick.write).toBe(true);
+    expect(pick.request?.failure).toBe('net::ERR_CONNECTION_RESET');
+  });
+});
+
+describe('T6 复审 M2：导航不遮蔽已观测的写方法响应（设计 §9-8-12）', () => {
+  const feedbackNone = { kind: 'none' as const, changed: false };
+
+  it('写方法 500 + 导航 → 不抑制，按响应判 error-no-feedback', () => {
+    const request = { url: 'http://127.0.0.1:18072/api/submit-invalid', method: 'POST', status: 500 };
+    expect(shouldSuppressForNavigation(true, true, request)).toBe(false);
+    expect(
+      classifySubmit({ requestSent: true, request, writeRequest: true, visibleFeedback: false, feedback: feedbackNone }),
+    ).toMatchObject({ outcome: 'error-no-feedback', rule: 'S5' });
+  });
+
+  it('无写响应 + 导航 → 抑制，记 unobservable 且零缺陷（对照）', () => {
+    const request = { url: 'http://127.0.0.1:18072/api/submit-hang', method: 'POST' };
+    expect(shouldSuppressForNavigation(true, true, request)).toBe(true);
+    const issues = runRules(ctx({
+      url: 'http://127.0.0.1:18072/submit-nav',
+      interactions: [submitLog({ routePath: '/submit-nav', outcome: 'unobservable', reason: 'navigation_after_submit', request: { navigation: true } })],
+    }));
+    expect(issues).toHaveLength(0);
+  });
+
+  it('写方法 2xx + 导航 → 不抑制，按响应判 ok/no-feedback', () => {
+    const request = { url: 'http://127.0.0.1:18072/api/submit-ok', method: 'POST', status: 200 };
+    expect(shouldSuppressForNavigation(true, true, request)).toBe(false);
+    expect(
+      classifySubmit({ requestSent: true, request, writeRequest: true, visibleFeedback: true, feedback: { kind: 'success', text: '保存成功' } }),
+    ).toMatchObject({ outcome: 'ok', rule: 'S6' });
+  });
+});
+
+/**
+ * M3（/p5）采集契约：设计 §9-8-10 要求 `aria-live="off"` 无条件不计入可见反馈与显式错误。
+ * 采集逻辑运行在页面上下文（LIVE_TEXT_SCRIPT），行为由 smoke-submit 的 /p5 用例验证；
+ * 这里锁定源码契约，防止 role=alert/status 例外被改回、或为消例外而收窄反馈区选择器。
+ */
+describe('M3 /p5 采集契约（aria-live="off" 无条件排除）', () => {
+  const source = readFileSync(new URL('../src/modules/interaction/submit.ts', import.meta.url), 'utf8');
+
+  it('aria-live="off" 无条件跳过，不再保留 role=alert/status 例外', () => {
+    expect(source).toMatch(/if \(live && live\.toLowerCase\(\) === 'off'\) continue;/);
+    expect(source).not.toMatch(/=== 'off' && role/);
+  });
+
+  it('反馈区选择器仍为 role=status/alert/aria-live 三条（不为消例外而收窄）', () => {
+    expect(source).toContain(`document.querySelectorAll('[role="status"],[role="alert"],[aria-live]')`);
   });
 });

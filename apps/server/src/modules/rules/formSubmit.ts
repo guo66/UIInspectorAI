@@ -44,6 +44,8 @@ const OUTCOME_RULES: Partial<Record<string, { severity: 'high' | 'medium'; title
 function factContradicts(entry: InteractionStepLog): boolean {
   const outcome = entry.outcome;
   if (outcome === 'no-request') {
+    // 弱候选（仅同源 GET、无写方法请求）由采集层显式标注，此时“有网络活动但未发写请求”正是判定依据
+    if (entry.reason === 'no-write-request') return false;
     // 已记录到请求或反馈说明“未发出请求”的结论不可信
     return Boolean(entry.request?.url) || Boolean(entry.signals?.networkSent);
   }

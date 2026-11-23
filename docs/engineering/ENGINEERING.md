@@ -70,6 +70,21 @@ req#1 增量（方案见 [req-01 总体设计](../design/req-01-inspection-enhan
 
 错误码：`VALIDATION_ERROR`（400，含 path 级 details）、`NOT_FOUND`（404）、`BASELINE_SOURCE_INVALID`（400，页面结果不属于该项目或缺少截图）。异常证据单条 ≤4KB，不落完整响应体，响应预览 ≤512 字符且脱敏。
 
+提交类交互步骤的结论契约（req#1 T6 建立，T8 按设计 [交互与提交](../design/req-01-interaction-rules.md) §9-8-11/§9-8-12 收口）：
+
+| `interaction_log[].outcome` | 判定条件 | 是否产出 R12 缺陷 |
+| --- | --- | --- |
+| `ok` | 写方法请求 2xx 且提交前后出现可见反馈（差分） | 否 |
+| `no-feedback` | 写方法请求 2xx 但无可见反馈变化 | 是（high） |
+| `error-shown` | 非 2xx 且有可见反馈变化 | 否 |
+| `error-no-feedback` | 非 2xx 且无可见反馈变化 | 是（high） |
+| `no-request` | 窗口内无写方法请求（`reason=no-write-request` 表示只有同源 GET 弱候选） | 是（high） |
+| `no-response` | 写方法请求已发出但窗口内无响应 | 是（high） |
+| `request-failed` | 选中的写方法请求传输层失败 | 是（medium） |
+| `unobservable` | 未观测到写方法响应且发生整页导航（`reason=navigation_after_submit`） | 否 |
+
+请求匹配顺序：`form.action` + 方法一致的写方法请求 → 其他写方法请求 → 同源 GET 弱候选；**弱候选不继承失败语义**，其失败不产生 `request-failed`，而是按“该发写请求却没发”判 `no-request`。导航与写方法响应的优先级：已观测到写方法响应时以响应定性，导航不遮蔽判定。
+
 ## 数据与事务
 SQLite（better-sqlite3），`PRAGMA journal_mode=WAL`、`foreign_keys=ON`、`busy_timeout=5000`；建表与迁移在进程启动时幂等执行（`schema.sql` + `user_version`）。
 

@@ -88,6 +88,46 @@
 
 ---
 
+## A7 req#1 巡检增强四类能力（R9~R12）— 2026-11-23
+
+> 数据来源：`scripts/` 冒烟脚本与 `apps/server/test/` 单测在同一隔离环境实测（后端 `SMOKE_BASE`、靶站 `MOCK_BASE` 均由环境变量注入，未使用共享端口）。**未实测项一律标注，不作通过结论**。
+
+### A7.1 四类能力实测
+
+| 能力 | 规则 | 冒烟脚本与断言数 | 实测结果 | 误报控制 |
+|---|---|---|---|---|
+| 视觉基线差异 | R9 `visual-change` | `smoke-visual.mjs` 40 项 | 40/40 | `/settings` 零误报；`/orders` 被 R2 抑制；阈值 OR 判定与人工覆盖对齐后零缺陷 |
+| 接口响应结构 | R11 `api-structure` | `smoke-api-structure.mjs` 32 项 | 32/32 | A1~A4 命中各 1 条 high + 白屏联动 `blankLinked`；正常页/正常接口零误报；R8/R7 不回归 |
+| 点击无响应 | R10 `click-no-response` | `smoke-click.mjs` 36 项 | 36/36 | 四信号判定：#btn-save/network/route 判 `responded`、#btn-disabled 记 `disabled`、#btn-dead 四信号全 0 稳定 1 条；安全门 `dangerously`/`route_unmatched` 分支覆盖 |
+| 表单提交异常 | R12 `form-submit` | `smoke-submit.mjs` 49 项 | 49/49 | 正常提交 `ok` 零缺陷；S4 `error-shown` 零缺陷；静态 live 文案与 `aria-live="off"` 区域（成功文案与错误关键词文案两面）均不计反馈、不产生 `explicitError`；无关跨域失败不抢占 |
+
+提交判定三项必修（T8 验收第 8 条，设计 §9-8-10/§9-8-11/§9-8-12）本次在同一笔提交内完成：
+
+| 项 | 修法 | 运行期用例与结果 |
+|---|---|---|
+| M3 | 采集脚本对 `aria-live="off"` 无条件排除（删去 `role=alert/status` 例外） | `/p5`（`role=status` + `aria-live="off"`）两个按钮：写「保存成功」与写「提交失败：请重试」（命中 `EXPLICIT_ERROR_PATTERN`）→ 均 `outcome=no-feedback`、`feedback.kind=none`、无 `explicitError`、各 1 条 high；`/api/mock/p5-text` 回执证明两段文案确实写入 off 区 DOM（区分“被排除”与“没写”）；对照 `/submit-ok` 仍为 `ok` |
+| M1 | 提交请求按 `form.action` + `method` 匹配；同源 GET 仅作弱候选且不继承失败语义 | `/submit-get-abort`（同源 GET 断连）→ `outcome=no-request`（high）+ `reason=no-write-request`，未出现 `request-failed`（medium） |
+| M2 | 已观测写方法响应时以响应定性，导航不遮蔽判定 | `/submit-write-nav`（POST 500 后 `location.href`）→ `error-no-feedback`（high）+ 请求元数据 `POST/500`；对照 `/submit-nav`（无写响应 + 导航）仍为 `unobservable` 零缺陷 |
+
+### A7.2 聚合回归与单测
+
+- 单测：`npm run test` **177/177**（9 个文件），其中提交判定新增 M1/M2 相关 6 例与 M3 采集契约 2 例（`aria-live="off"` 无条件跳过、反馈区选择器不得收窄；基线 169 例保持通过）。
+- 聚合脚本 `scripts/smoke-req1.mjs`：一次跑通 R9~R12 四套件并做多轮签名比对，命令 `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-req1.mjs --rounds 3`；结果见本文件 A7.4 与 `reports/tests/req-1-t8-final/smoke-req1.json`。
+- 既有 8 条规则不回归：`smoke-stage3.mjs` 见 A7.4。
+
+### A7.3 已知限制（未修复，如实登记）
+
+1. **R11 跨域 opaque 误报（设计 §9-5 已知限制）**：跨域 `mode:'no-cors'` 响应体不可读且页面 origin 与响应 origin 不同时，若同时命中 `urlContains` 期望，会以 `bodyBytes=0`、`contentType=''` 误报 A2（并连带 A4）。触发条件、影响与修复载体见接口分册 §2/§7/§9-5（提交 `d3ffe34`）；代码修复不在 req#1 范围，需另建修复需求。**任何结论不得把该组合算作“跨域不误报通过”**。
+2. **点击路径 `aria-live="off"` 未对齐（设计 §9-8-10）**：`interaction/executor.ts` 的 `isLiveRegion` 仅判“存在 `aria-live` 属性”，未排除 `off`。本次 M3 只改提交路径采集脚本；点击路径需独立回归与 `smoke-click` 断言，列为下一轮候选修正。
+3. **前端展示相关（req#2/#3）**：四类能力在 Web 平台的展示（逐页证据、基线对比图、提交/点击步骤面板）属 req#2 `#6` 与 req#3 范围，**状态为「待 #6」**，本文件不作通过结论。
+4. **靶站机制验证不等同真实系统结论**：R9~R12 的实测均在演示靶站上完成，真实系统只做了接入与单页/8 页巡检（见 req#4 报告）。
+
+### A7.4 全量脚本终跑
+
+<!-- TERMINAL_RUN_TABLE -->
+
+---
+
 ## B. MVP 总验收（12 项）
 
 | # | 验收项 | 判定方式 | 结果 |

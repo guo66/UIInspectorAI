@@ -354,6 +354,8 @@ export const INTERACTION_SKIP_REASONS = [
   'previous_step_navigated',
   /** 提交后发生整页导航（document 请求或 URL 变化且无 xhr 提交），响应与反馈不可观测 */
   'navigation_after_submit',
+  /** 窗口内只有同源 GET 弱候选、无写方法请求：S1 no-request 的依据标注（设计 §9-8-11） */
+  'no-write-request',
 ] as const;
 export type InteractionSkipReason = (typeof INTERACTION_SKIP_REASONS)[number];
 
