@@ -264,6 +264,8 @@ grep -nE '#f0f2f5|#d0d5dd' $f     # 仅允许出现在 :root 令牌定义行
 
 1. R2 四项遗留**不进** `#14` 的 brief（`task_update` 两次返回 `operation_unknown` 未落库；任务已 `in_progress`，改 brief 不合时宜），改为**节点级验收前置**：ui-01 在 `#14` 首个节点逐项写「承接计划」，复审与验收逐项核；正式载体三处一致——本节、节点 `#84` 的 `meta.deferred_to_14`、`#14` 首节点。
 2. `#14` 于 16:47:26 被提前 claim，**不属于今晚开工授权**：按 16:30 gate 立即停手。驻停方式为**命名 stash + patch 双备份**（不用脏工作区过夜；`5fa58c6` 那次边界事故的成因就是脏工作区被他人 `git add` 带走）：先 `git diff -- <本轮文件> > reports/tests/req-3-ui-continuation/WIP-r3-2026-11-23.patch`（报告目录不入 Git），再 `git stash push -m "ui-01-r3-wip-2026-11-23-<HH:MM>" -- <本轮文件>`。**必须带 pathspec**：共享主目录里同时存在 req#1 T5 的未提交改动（如 `apps/server/src/modules/interaction/submit.ts`），不带路径的 stash/diff 会把他人改动一并卷走。驻停后 `git status` 对 `apps/web` 与 `scripts/check-ui-rules.mjs` 必须干净；文档类改动（`docs/ui-spec/UI-SPEC.md`、`scripts/TEST_INDEX.md`）同样入库驻停，不得以“已声明已应用”的文档留在脏工作区。释放用 `task_block(kind='technical')`，reason 写「按 16:30 gate 未授权今晚开工，明日 09:00 开局；改动已 stash 驻停 + patch 备份」，节点附文件清单、`stash@{0}`、HEAD、patch 路径。明日 09:00 由架构师 `task_resume(14)` 后正式开局，恢复时先 `git stash apply stash@{0}` 再 `git diff` 核对未回退 R2 的 `@row-click` 与令牌 4/2。
+
+  **驻停已执行（2026-11-23 17:10，架构师按项目负责人 860 授权执行，仅 git 操作）**：`stash@{0} = ui-01-r3-wip-2026-11-23-1706`（8 文件 `784+/327−`：`styles.css` 171、`Report.vue` 473、`InspectionDetail.vue` 236、`ReportList.vue` 106、`Issues.vue` 3、`check-ui-rules.mjs` 112、`UI-SPEC.md` 8、`TEST_INDEX.md` 2）；patch 备份 `reports/tests/req-3-ui-continuation/WIP-r3-2026-11-23-final.patch`（64,623 B，8 个 `diff --git` 段）；旧 `stash@{1}`（1658）与 4 个 T2 驻停档全部保留，未 pop/drop；执行后工作区与 HEAD 一致（`git status` 0 行）。执行时 HEAD `f81f764`，随后他人提交使 HEAD 前移至 `8a227ae`——明日开局须重读基线，不得沿用今晚的 HEAD。
 3. `#85` 空 accept 节点作废、以 `#83`/`#84` 为准；该结论须由 ui-01 写入 `#14` 首个节点一行，便于后续查账。
 
 ## 7 风险与回退
