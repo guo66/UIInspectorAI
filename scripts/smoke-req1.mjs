@@ -82,28 +82,56 @@ const PROBE_ATTEMPTS = Number(process.env.REQ1_PROBE_ATTEMPTS ?? 3);
 const HIT_PATTERN = /命中|high/;
 const ZERO_FP_PATTERN = /零误报|不误报|零[^\s]*缺陷|不回归|零交互/;
 
-/** 探活：返回状态与耗时，异常时保留错误码；失败重试 PROBE_ATTEMPTS 次再判，避免瞬时拥塞误判 */
+/** 探活：逐次记录尝试（attemptLog），成功时也保留首跳失败的错误码与耗时；失败重试 PROBE_ATTEMPTS 次再判 */
 async function probe(label, url, attempts = PROBE_ATTEMPTS) {
-  let last = { label, url, ok: false, status: 0, latencyMs: 0 };
+  const attemptLog = [];
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const startedAt = Date.now();
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
-      return { label, url, ok: res.ok, status: res.status, latencyMs: Date.now() - startedAt, attempts: attempt };
-    } catch (err) {
-      last = {
+      attemptLog.push({ attempt, ok: res.ok, status: res.status, latencyMs: Date.now() - startedAt });
+      return {
         label,
         url,
+        ok: res.ok,
+        status: res.status,
+        latencyMs: Date.now() - startedAt,
+        attempts: attempt,
+        attemptLog,
+      };
+    } catch (err) {
+      attemptLog.push({
+        attempt,
         ok: false,
         status: 0,
         error: String(err?.cause?.code ?? err?.name ?? err),
         latencyMs: Date.now() - startedAt,
-        attempts: attempt,
-      };
+      });
       if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 1_500));
     }
   }
-  return last;
+  const last = attemptLog[attemptLog.length - 1] ?? {};
+  return {
+    label,
+    url,
+    ok: false,
+    status: 0,
+    error: last.error,
+    latencyMs: last.latencyMs ?? 0,
+    attempts: attemptLog.length,
+    attemptLog,
+  };
+}
+
+/** 探活结果的单行描述：发生过重试时把首跳失败原因一并写出（门要求标注依赖重试的轮次） */
+function describeProbe(result) {
+  const tries = result.attemptLog ?? [];
+  const first = tries[0];
+  if (tries.length > 1 && first) {
+    const head = `首跳失败(${first.error ?? first.status})`;
+    return `${result.ok ? `ok(${result.status})` : `失败(${result.status || result.error})`}，${head}，重试 ${tries.length - 1} 次后${result.ok ? '成功' : '仍失败'}`;
+  }
+  return result.ok ? `ok(${result.status})` : `失败(${result.status || result.error})`;
 }
 
 function runSuite(suite) {
@@ -154,10 +182,7 @@ for (let round = 1; round <= rounds; round += 1) {
   console.log(`\n===== 第 ${round}/${rounds} 轮 =====`);
   const health = await probe('backend', `${SMOKE_BASE}/api/health`);
   const mockHealth = await probe('mock', `${MOCK_BASE}/api/mock/layout`);
-  console.log(
-    `  探活 后端=${health.ok ? `ok(${health.status})` : `失败(${health.status || health.error})`}`
-    + ` 靶站=${mockHealth.ok ? `ok(${mockHealth.status})` : `失败(${mockHealth.status || mockHealth.error})`}`,
-  );
+  console.log(`  探活 后端=${describeProbe(health)} 靶站=${describeProbe(mockHealth)}`);
   if (!health.ok) console.log('  ⚠ 后端探活失败：本轮按「环境阻断」记录，不计入签名分母');
   const results = [];
   for (const suite of suites) {
