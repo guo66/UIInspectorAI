@@ -632,6 +632,13 @@ a:hover {
     min-height: 44px;
   }
 
+  /* 弹窗与抽屉的关闭按钮同样满足 44px 触控目标 */
+  .el-dialog__headerbtn,
+  .el-drawer__close-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
 }
 
 .el-descriptions__label.el-descriptions__cell.is-bordered-label {
