@@ -64,10 +64,12 @@ interface VisualDiffResult {
 
 实现位置：`apps/server/src/modules/rules/visualChange.ts`，输入 `RuleContext.visualDiff` 与 `visual_config`（随项目注入规则上下文，见总体设计 §5）。
 
-判定条件（任一成立即缺陷）：
+判定条件（任一成立即缺陷，OR 语义）：
 
 1. `ratio >= config.threshold`（默认 0.005，即约 6480 像素）；
 2. 最大聚类 `pixels >= config.minClusterPixels`（默认 300）。
+
+口径说明（2026-11-23 架构师裁定）：两条件为 OR，任一满足即判缺陷。由此推出两条验证前提：仅调高 `threshold` 不能静音“大范围局部变化”（聚类下限仍可独立触发），仅调高 `minClusterPixels` 也不能静音“分散但整体占比高”的变化；需要验证“调高后不上报”时必须两项同时调到同一变化无法满足的水平（如 `threshold=0.9`、`minClusterPixels=1e6`），并在恢复默认后验证重新上报。该语义服务于检测灵敏度：整页小幅变化与局部大幅变化都应被检出，阈值可由项目按噪声水平配置。
 
 输出：
 
@@ -103,8 +105,9 @@ interface VisualDiffResult {
 ## 5 抑制与去重
 
 1. 同页面已由静态规则报出布局类异常（`blank`、`overflow`、`main-area`、`out-of-viewport`、`overlap`）时，R9 不产出缺陷，`visual_diff.suppressed=true`，`suppressedBy` 记录规则 ID 列表。理由：布局根因已由确定性规则定位，像素差异是同一问题的表现。
-2. 同页面最多 1 条视觉缺陷；多个聚类合并到同一条证据。
-3. 规则注册表去重键保持 `ruleId + selector + title + evidence.kind`，视觉异常固定 `selector=''`，同页仅一条。
+2. 抑制标记的语义（2026-11-23 架构师裁定）：`suppressed=true` 表示“该页视觉结论不独立成立”，与本次差异是否达到判定阈值无关——即使 `ratio` 与最大聚类都未达阈值，只要同页命中布局类静态规则，仍记录抑制来源。因此 `suppressed` 不是“被隐藏的缺陷数”，读取方（报告、前端、验收脚本）必须结合 `ratio` 与 `threshold` 判断当次是否存在被抑制的视觉缺陷；界面与报告文案表述为“视觉比对未独立成立（同页已由 R2 等定位）”，不得表述为“已抑制 N 个缺陷”。
+3. 同页面最多 1 条视觉缺陷；多个聚类合并到同一条证据。
+4. 规则注册表去重键保持 `ruleId + selector + title + evidence.kind`，视觉异常固定 `selector=''`，同页仅一条。
 
 ## 6 失败路径
 
