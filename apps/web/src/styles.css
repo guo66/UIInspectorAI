@@ -52,6 +52,10 @@
   --uiai-chart-low: #9aa1ab;
 
   --uiai-chart-grid: #eaecf0;
+  /* 进度条轨道与骨架底色（中性轨）、滚动条滑块 */
+  --uiai-track: #f0f2f5;
+  --uiai-scrollbar: #d0d5dd;
+
 
   /* 顶栏等需要叠加模糊的半透明表面 */
   --uiai-surface-translucent: rgba(255, 255, 255, 0.88);
@@ -413,7 +417,7 @@ a:hover {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d0d5dd;
+  background: var(--uiai-scrollbar);
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: content-box;
@@ -650,7 +654,7 @@ a:hover {
 
 /* 进度：8px 高、主色、全圆角 */
 .el-progress-bar__outer {
-  background: #f0f2f5;
+  background: var(--uiai-track);
   border-radius: var(--uiai-radius-round);
 }
 
@@ -741,7 +745,7 @@ a:hover {
 
 /* 骨架屏：中性灰阶，与 LoadingState 一致 */
 .el-skeleton {
-  --el-skeleton-color: #f0f2f5;
+  --el-skeleton-color: var(--uiai-track);
   --el-skeleton-to-color: #e4e7ec;
 }
 
@@ -858,7 +862,7 @@ a:hover {
   height: var(--uiai-space-1);
   overflow: hidden;
   border-radius: var(--uiai-radius-round);
-  background: var(--uiai-border-soft);
+  background: var(--uiai-track);
 }
 
 .pass-rate__fill {
