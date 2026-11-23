@@ -10,7 +10,7 @@
 // 可选：REAL_AI_ENABLED=1 启用 AI 诊断（默认关闭）；REAL_*_SELECTOR 覆盖登录选择器模板。
 //
 // 缺参立即以非零码退出，不回退任何内置地址/账号；日志对被注入的地址与凭据值做掩码。
-import { loadRealSystemEnv } from './lib/real-system-env.mjs';
+import { classifyFailure, loadRealSystemEnv } from './lib/real-system-env.mjs';
 
 const results = [];
 const check = (name, cond, extra) => {
@@ -99,7 +99,11 @@ console.log(
   `状态: ${inspection?.status} | 页面: ${inspection?.passedPages}/${inspection?.totalPages}`
   + ` | 异常: ${inspection?.issueCount}（高危 ${inspection?.highCount}）`,
 );
-if (inspection?.error) console.log('错误:', mask(inspection.error).slice(0, 300));
+if (inspection?.error) {
+  const failure = classifyFailure(inspection.error);
+  console.log(`错误: ${mask(inspection.error).slice(0, 300)}`);
+  console.log(`失败分类: ${failure.label}（${failure.kind}）— ${failure.hint}`);
+}
 
 console.log('\n=== 页面结果 ===');
 for (const page of pages) {

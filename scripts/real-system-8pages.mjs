@@ -17,7 +17,7 @@
 // 只读：巡检期间不配置交互步骤（steps 为空、submitEnabled=false），不做业务写操作。
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadRealSystemEnv } from './lib/real-system-env.mjs';
+import { classifyFailure, loadRealSystemEnv } from './lib/real-system-env.mjs';
 
 /** 8 个只读页面：名称与 hash 路由一一对应（实际地址为 <REAL_BASE>/login#<route>） */
 const PAGES = [
@@ -196,6 +196,9 @@ for (const page of pages) {
     networkErrors,
     slowRequests,
     screenshot: page.screenshotUrl ?? null,
+    // 失败页附掩码后的错误与分类（证书/握手、网络不可达、登录判据、其他）
+    error: page.error ? mask(page.error).slice(0, 300) : null,
+    errorKind: page.error ? classifyFailure(page.error).kind : null,
   });
 }
 
@@ -229,7 +232,18 @@ console.error(
   `汇总：${inspection.status} | 通过 ${inspection.passedPages ?? '-'}/${inspection.totalPages ?? '-'}`
   + ` | 总耗时 ${totalDurationMs ?? '-'}ms | 未通过页 ${failedPages.length}`,
 );
-for (const page of failedPages) console.error(` - ${page.page} [${page.status}] http=${page.httpStatus ?? '-'}`);
+for (const page of failedPages) {
+  const failure = page.errorKind ? classifyFailure(page.error) : null;
+  console.error(
+    ` - ${page.page} [${page.status}] http=${page.httpStatus ?? '-'}`
+    + `${failure ? ` 分类=${failure.label}（${failure.kind}）` : ''}`,
+  );
+}
+if (inspection.error) {
+  const failure = classifyFailure(inspection.error);
+  console.error(`任务级失败分类: ${failure.label}（${failure.kind}）— ${failure.hint}`);
+  console.error(`任务级错误: ${mask(inspection.error).slice(0, 300)}`);
+}
 
 process.stdout.write(JSON.stringify(output, null, 2) + '\n');
 if (inspection.status === 'failed') process.exit(1);

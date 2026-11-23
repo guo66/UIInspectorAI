@@ -98,15 +98,25 @@ node scripts/real-system-8pages.mjs --pages 工作台,患者档案
 - 业务数据：文本级沿用后端 `redact.ts`（凭据字段、手机号、身份证、邮箱）；截图级按 R2 的遮罩规则产出**脱敏副本**，原图仅内部留存。
 - 证据位置：`reports/tests/<版本或需求目录>/`（`reports/.gitignore` 为 `*`，不入 Git）；平台 `storage/` 里的原始截图属内部数据，不对外交付。
 
-## 8 常见失败与处理
+## 8 失败分类与处理
+
+脚本会把导航/登录错误归为三类并在输出里打印 `失败分类：<标签>（<kind>）— <提示>`（8 页脚本写 stderr 与 JSON 的 `errorKind`），便于把“环境问题”和“被测系统问题”分开：
+
+| 分类 | `kind` | 典型错误文本 | 判读与处理 |
+| --- | --- | --- | --- |
+| 证书/握手失败 | `cert` | `ERR_CERT_*`、`SSL`、`TLS`、`handshake`、`ERR_BAD_SSL` | 自签证书环境：确认后端 `ignoreHTTPSErrors` 生效；需要显式信任内部 CA 时设 `NODE_EXTRA_CA_CERTS`。**不得**把这类错误写成“页面不可达” |
+| 网络不可达 | `unreachable` | `ECONNREFUSED`、`ENOTFOUND`、`ETIMEDOUT`、`ERR_NAME_NOT_RESOLVED`、`goto: Timeout` | 核对主机/端口、内网可达性；若后端返回 403 且提示 host 不在白名单，按第 2 节补 `ALLOWED_HOSTS`（`.env` 注入） |
+| 登录判据未满足 | `login` | `自动登录失败`、`successSelector`、`waitForSelector`、`postLoginClicks`、机构选择 | 核对 `REAL_ORG` 与选择器模板、账号权限；必要时用 `REAL_SUCCESS_SELECTOR` 覆盖 |
+| 其他 | `unknown` | 其余 | 看掩码后的错误原文与后端日志 |
+
+常见现象与处理：
 
 | 现象 | 可能原因 | 处理 |
 | --- | --- | --- |
 | 退出码 2 且提示缺少 `REAL_*` | 环境未注入 | 按第 3 节补齐变量；确认没有名为空的变量占位 |
 | 巡检首轮 `failed` 且 0 页面 | 新实例冷启动（浏览器/登录态未预热） | 先跑一轮丢弃，再正式跑；该现象已登记为已知项 |
-| 所有页 0 命中但页面空白 | 登录未进入系统（`successSelector` 未命中）或机构未选 | 核对 `REAL_ORG` 与选择器；查看任务 `error` 字段（已掩码） |
+| 所有页 0 命中但页面空白 | 登录未进入系统（`successSelector` 未命中）或机构未选 | 看 `失败分类=登录判据未满足`，核对 `REAL_ORG` 与选择器 |
 | 页面 403 / “host 不在白名单” | `ALLOWED_HOSTS` 未包含真实主机 | 追加主机名后重启后端；不要改代码默认值 |
-| 证书错误 `ERR_CERT_*` | 自签证书 | 保持 `ignoreHTTPSErrors`，必要时设 `NODE_EXTRA_CA_CERTS`；在证据里与“不可达”分开记录 |
 | 个别页无内容 | 该身份菜单权限不足 | 按第 6 节替换并记录，最终覆盖 ≥ 6 页 |
 | 命中大量第三方脚本错误 | 真实系统噪声（埋点、favicon、扩展） | 按“真实缺陷 / 规则误报 / 噪声”分诊，不改规则主线 |
 

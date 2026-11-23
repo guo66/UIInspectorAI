@@ -16,6 +16,25 @@ export const LOGIN_TEMPLATE = {
 
 const trim = (value) => (typeof value === 'string' ? value.trim() : '');
 
+/**
+ * 失败分类：把导航/登录错误归为三类，便于区分“环境不通”“证书问题”“登录判据不满足”。
+ * 判读顺序：证书/握手 → 网络不可达 → 登录判据 → 其他。
+ */
+export function classifyFailure(text) {
+  const message = String(text ?? '');
+  if (/ERR_CERT|CERT_|SSL|TLS|handshake|ERR_SSL|net::ERR_BAD_SSL/i.test(message)) {
+    return { kind: 'cert', label: '证书/握手失败', hint: '自签证书请确认 ignoreHTTPSErrors 或设置 NODE_EXTRA_CA_CERTS' };
+  }
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ERR_CONNECTION|ERR_NAME_NOT_RESOLVED|net::ERR_|Timeout .*goto|goto: Timeout/i.test(message)) {
+    return { kind: 'unreachable', label: '网络不可达', hint: '确认主机/端口、内网可达性与 ALLOWED_HOSTS（非白名单私网地址会被后端 403）' };
+  }
+  if (/登录|login|successSelector|选择器|waitForSelector|postLoginClicks|机构/i.test(message)) {
+    return { kind: 'login', label: '登录判据未满足', hint: '核对 REAL_ORG/选择器模板与账号权限，必要时用 REAL_SUCCESS_SELECTOR 覆盖' };
+  }
+  return { kind: 'unknown', label: '其他失败', hint: '查看上方掩码后的错误原文与后端日志' };
+}
+
+
 function requireEnv(env, name, hint) {
   const value = trim(env[name]);
   if (!value) throw new Error(`缺少 ${name}：${hint}`);
