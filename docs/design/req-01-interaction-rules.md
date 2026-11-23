@@ -169,6 +169,12 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 5. `/submit-ok` 与 `#submit-error` 零缺陷，`outcome` 为 `ok`/`error-shown`；
 6. 未启用提交的项目：`interaction_log` 出现 `submit_disabled`，网络日志无提交请求；
 7. 关闭 `INTERACTION_ENABLED` 时所有步骤记录 `globally_disabled` 且零缺陷。
+8. 提交判定三项修（M1/M2/M3，口径见 §9-8-10〜§9-8-12）的交付与验收门（架构师 2026-11-23 补充裁定，载体为 `#7` 验收第 8 条）：
+   - 三项在**同一笔提交**内完成，不拆分独立提交；
+   - 交付提交须**包含且不少于**以下路径：`apps/server/src/modules/interaction/submit.ts`、`apps/server/src/modules/rules/formSubmit.ts`、`apps/server/test/rules-submit.test.ts`、`packages/shared/src/enhancement.ts`、`scripts/smoke-submit.mjs`、`seed/mock-site/server.mjs`、`scripts/TEST_INDEX.md`。多出的路径（T8 聚合脚本与阶段 A 文档）不构成不通过，但须逐条说明归属，不得夹带他人未审改动；
+   - `/p5` 登入 `scripts/TEST_INDEX.md` 须给出运行命令、环境变量（含 `AI_ENABLED`、`AI_PROVIDER`）、端口与前置条件；只写探针名视为未登记；
+   - 判定在**干净检出**执行（`git worktree add --detach <交付提交>`），交付节点给出可达提交 ID（`git merge-base --is-ancestor <sha> HEAD` 成立）与 `git show --stat <sha>`；
+   - **重试证据**：脚本内置重试且首轮失败（如巡检 `failed` 且 0 页面）时，交付节点与 `docs/acceptance.md` 须写明首轮现象、重试次数、是否稳定重现；3 轮中任一轮依赖重试，稳定性结论标注“含重试”，不得以最终汇总行替代稳定性证据；干净检出可稳定复现首轮失败时按缺陷记录并列入已知限制。
 
 单测：guard 矩阵（危险选择器中英文、步骤上限、submit 开关、路由不匹配）、信号组合判定矩阵、提交判定矩阵 S1~S7、日志字段完整性。页面级信号采集以冒烟脚本验证（需要真实浏览器），不纳入纯单测。
 
