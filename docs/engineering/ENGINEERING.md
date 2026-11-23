@@ -128,6 +128,14 @@ req#2 已采纳方案：[UI 重设计](../design/req-02-ui-redesign.md)。约束
 
 成员工作区资源由引擎维护：当前分配前端 18000、后端 18001、浏览器调试 18002，浏览器数据目录与测试数据目录位于 `F:\AI\.bot-group-resources\` 下按项目与工作区哈希命名的专用子目录。实际值以每次唤醒注入的“当前项目”JSON 为准，成员在其“工作区”入口调整。
 
+## 本地验证与目录联接
+
+临时干净检出使用 `git worktree add --detach <路径> <提交>`；依赖复用可把主目录的 `node_modules` 以目录联接（junction）挂到检出目录。
+
+- 解除联接必须用 `cmd //c rmdir <junction>` 逐个删除，或先解除联接再 `git worktree remove --force`。
+- 禁止对含联接的目录执行 `rm -rf` 或其他递归删除：删除操作会跟随联接进入目标目录，清空主工作区依赖。
+- 删除后先核对主目录依赖完整性（如 `ls node_modules/vue/package.json`、`ls apps/server/node_modules/better-sqlite3/package.json`），再继续验证；缺失时用 `npm install --ignore-scripts` 恢复，并用内存库建表/插入/查询自检原生绑定。
+
 ## codegraph 配置
 建议用户启用代码索引和工程知识图谱，供符号定位、调用关系与变更影响分析使用。安装与启用由用户选择，命令按实际工具版本核对后填写。
 
