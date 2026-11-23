@@ -55,6 +55,15 @@ req#2 已交付设计令牌体系、全局壳层与概览页样例（提交链 `
 
 审查：product-03；合并与验收：product-02；11/27 完成全部审查、合并与验收；全部任务 done 后由项目负责人关闭需求。
 
+**R4（`#15`）三态采集口径（2026-11-23 15:2x，项目负责人 msg 545 裁定；架构师落库，已同步 `#15` 任务说明与验收 9）**
+
+1. **缺口事实**：`scripts/capture-ui.mjs:118-124` 的 `inspections` 拦截正则匹配不到 `/api/inspections/<id>` 与 `/api/inspections/<id>/report`，巡检详情/巡检报告两页的三态现状产不出来。
+2. **补拦截位置**：在 `#15` 内完成，不另开任务（req#3 已 `decompose_state=done`，不可追加任务）。
+3. **锚定要求**：只匹配上述两条路径的锚定式，禁止 `**/api/inspections*` 宽匹配（会误伤 `/src/api/*.ts` 等前端模块请求）；`git diff` 为核对依据。
+4. **索引同步**：`scripts/TEST_INDEX.md` 同次更新场景、运行命令与前置条件。
+5. **补拦截前的口径**：两页三态只能列「未覆盖」，不得用正常页冒充错误态（写入 `#15` 验收 9）。
+6. **裁剪数量校验**：方式 A 全量 21 张、方式 B 裁剪 13 张（7 + 6），差额 = **8 张**（原 runbook 写 14 张为算术错误，已按 msg 545 更正）。
+
 ## 5 技术裁定
 
 ### 5.1 页面标题与面包屑
@@ -146,7 +155,7 @@ req#2 的 `#9`/`#10` 曾在 2026-11-23 11:48 被引擎绕过前置保护提前�
 2. 若收到不符合顺序的派发，在话题说明并等待，不改动任何文件。
 3. 架构师在 `#12` 验收关闭时点对点通知下一任务的接手人。
 
-4. **work 唤醒通道被僵尸作业占死**（2026-11-23 项目负责人定位，实测）：同一成员只要有一条 `scan:group` 的 work 唤醒卡在 `queued`，其后该成员的 work 唤醒不再产生。证据：product-03 的 `#394`（13:57:17）queued 26 分钟，此后 @ 他只产生 chat 唤醒（410/415/423/428/439/447/448），work 唤醒 0 条；product-01 的 `#129`（11:05:09）queued 3 小时 18 分，work 最后一次启动为 11:02:37，之后 work 唤醒归零；对照架构师 work 唤醒 408/412/417/442/449 均在 1–3 分钟内启动，说明队列本身不拥塞。处置（2026-11-23 14:37 实测修正）：**仅把 `#394`/`#129` 置失败再重投会再次被跳过**——占用锁是会话忙态（`session_busy` 先查内存与网关终态），两条 work 会话的 `wake_runs.ended_at` 仍为空、进程 pid（26580 / 16136）已不存在，属僵尸会话。根治须对 product-01 与 product-03 两个 profile 各执行一次 `/stop`（仅用户侧可执行）。机制（2026-11-23 14:42 复核）：`stop.py:_cancel_jobs` 会把该 profile/kind 的 `queued|running` job 直接置 `cancelled`，即 `#394`/`#129` 由 stop 自行吃掉；随后扫描器每 180s 执行 `scan_tasks`，候选条件为「`pending` + `next_bot` 非空 + 前置全 done」，`#13` 命中即以 `scan:task` 自动重新入队。**不手改 `wake_jobs`、不手动重投**（`enqueue` 对 `(profile, kind)` 有唯一索引，插错会堵死下一轮）。验证判据：≤3 分钟内出现带 `started_at` 的新 work job，随后 `#13` 变 `in_progress`、`claimed_by=product-03`；辅助判据为 `hermes_executions.state='manual'` 计数归 0（2026-11-23 14:41 实测仍为 3 条：两条 work + product-01 的 chat）。规避：交接前先确认接手人 work 通道有近期启动记录；chat 入口产出的复核报告只能作为合并前证据，必须显式标注「任务节点待 work 写入」，不得表述为审查节点已写入。
+4. **work 唤醒通道被僵尸作业占死**（2026-11-23 项目负责人定位，实测）：同一成员只要有一条 `scan:group` 的 work 唤醒卡在 `queued`，其后该成员的 work 唤醒不再产生。证据：product-03 的 `#394`（13:57:17）queued 26 分钟，此后 @ 他只产生 chat 唤醒（410/415/423/428/439/447/448），work 唤醒 0 条；product-01 的 `#129`（11:05:09）queued 3 小时 18 分，work 最后一次启动为 11:02:37，之后 work 唤醒归零；对照架构师 work 唤醒 408/412/417/442/449 均在 1–3 分钟内启动，说明队列本身不拥塞。处置（2026-11-23 14:37 实测修正）：**仅把 `#394`/`#129` 置失败再重投会再次被跳过**——占用锁是会话忙态（`session_busy` 先查内存与网关终态），两条 work 会话的 `wake_runs.ended_at` 仍为空、进程 pid（26580 / 16136）已不存在，属僵尸会话。根治须对 product-01 与 product-03 两个 profile 各执行一次 `/stop`（仅用户侧可执行）。命令分发门禁（2026-11-23 15:20 复核 `F:/AI/bot-group/engine/commands.py:257`）：`dispatch` 仅在 `sender_type == "user"` 时处理斜杠命令，bot 发出的 `/stop` 只是普通消息、不产生任何停止效果；且 `engine/stop.py:225` 按 `thread_id` 是否为空决定停止对象（`kind = 'chat' if thread_id is not None else 'work'`），故**须由用户在群主聊天（非话题）发 `/stop @<成员>`** 才能回收 work 会话，话题内发只停该话题的 chat 会话。15:19 只读查 `F:/AI/bot-group/data/group.db`：`hermes_executions` 仍 3 条 `state='manual'` 且 `ended_at` 为空 —— product-01 work（11:02:30）、product-01 chat（13:39:21）、product-03 work（13:56:51），未自动对账。机制（2026-11-23 14:42 复核）：`stop.py:_cancel_jobs` 会把该 profile/kind 的 `queued|running` job 直接置 `cancelled`，即 `#394`/`#129` 由 stop 自行吃掉；随后扫描器每 180s 执行 `scan_tasks`，候选条件为「`pending` + `next_bot` 非空 + 前置全 done」，`#13` 命中即以 `scan:task` 自动重新入队。**不手改 `wake_jobs`、不手动重投**（`enqueue` 对 `(profile, kind)` 有唯一索引，插错会堵死下一轮）。验证判据：≤3 分钟内出现带 `started_at` 的新 work job，随后 `#13` 变 `in_progress`、`claimed_by=product-03`；辅助判据为 `hermes_executions.state='manual'` 计数归 0（2026-11-23 14:41 实测仍为 3 条：两条 work + product-01 的 chat）。规避：交接前先确认接手人 work 通道有近期启动记录；chat 入口产出的复核报告只能作为合并前证据，必须显式标注「任务节点待 work 写入」，不得表述为审查节点已写入。
 
 ### 5.6 驻停产物复用与已知问题
 
