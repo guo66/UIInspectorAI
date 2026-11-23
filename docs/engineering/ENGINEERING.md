@@ -94,6 +94,8 @@ req#1 已采纳方案：[总体设计](../design/req-01-inspection-enhancement.m
 
 req#2 已采纳方案：[UI 重设计](../design/req-02-ui-redesign.md)。约束：只改 `apps/web` 的样式、布局与展示层派生计算，不改 `apps/server` 与 `packages/shared` 契约；令牌集中在 `styles.css`，页面改动按视图独立可回退。
 
+req#3 承接方案：[UI 承接设计](../design/req-03-ui-continuation.md)。承接 req#2 剩余六个页面重排、概览四项修订复核与全站审计（req#2 的 `#8` 不可重开、`#9`/`#10`/`#11` 已撤销且不可恢复、需求已拆解完成）。约束与 req#2 相同：只改 `apps/web` 的样式、布局与栅格结构，不改 `apps/server` 与 `packages/shared` 契约，不引入第二套组件库；六个页面每页唯一 `h1`（`/inspections/:id` 为「巡检结果」、`/reports/:id` 为「巡检报告」、`/reports` 为「报告列表」），面包屑只表达上级层级；证据写入主目录 `reports/tests/req-3-ui-continuation/`。任务链 `#12`（概览修订收口）→ `#13`（列表组）→ `#14`（详情·报告组）→ `#15`（全站审计与 UI-SPEC 2.0 定稿），`#16` 为 req#2 收尾结算；单前端串行，`#13`–`#15` 在各自前置任务关闭前不得领取（引擎可能提前派发，需人工约束）。
+
 ## 分支、合并与发布
 所选目录模式：`shared`。工作区约定、角色分工与交付顺序见 [项目协作约定](../../AGENTS.md)。需求、设计和技术文档在各自工作区随代码提交和合并；测试及技术调研报告在项目主目录 reports/ 中分类读写，项目主目录使用引擎注入的绝对路径，交接记录文档路径和提交 ID。
 

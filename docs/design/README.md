@@ -11,3 +11,4 @@
 | req#1 接口响应结构异常 | [接口结构异常](req-01-api-structure.md) | 1.0，已确认待实施 |
 | req#1 交互巡检与表单提交 | [交互与提交](req-01-interaction-rules.md) | 1.0，已确认待实施 |
 | req#2 管理平台 UI 重设计（令牌/布局/七视图） | [UI 重设计](req-02-ui-redesign.md) | 1.0，已确认待实施 |
+| req#3 管理平台 UI 重设计（承接）：六页重排、概览修订与全站审计 | [UI 承接设计](req-03-ui-continuation.md) | 1.0，已确认待实施 |
