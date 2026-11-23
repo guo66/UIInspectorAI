@@ -171,5 +171,5 @@ interface ApiResponseSample {
 2. 不校验响应头约定（除 content-type 判定 HTML/JSON）。
 3. 不推断接口契约，字段期望需人工配置。
 4. 单页网络记录上限 200 条（沿用现有上限），超出后不再读体，尾部接口可能漏检且当前**无专门标记**（设计早期写作 `network_truncated`，实现未落该字段）；排查时只能看 `network_log` 条数与 `bodyLen` 缺失情况。是否补标记归 T8 与后续加固评估。
-5. 响应体为 `null`（Playwright 对 opaque 等响应返回 null）时按空体处理（`body ?? Buffer.alloc(0)`，`bodyBytes=0`、`unreadable=false`）。若 content-type 仍可见为 `json`，该路径会被判 A2；实测 no-cors 跨域探针因 content-type 不可见而不误报，真正不可读（读体抛错/超时）路径才标 `unreadable`。区分 null 与空体属可选加固。
+5. 跨域不可读的实际行为（2026-11-23 审查方实测，纠正早期写法）：Playwright 的 `response.body()` 对同源 200 空体与跨域 `mode:'no-cors'` 的 opaque 响应都返回**空 Buffer 而非 `null`**，opaque 响应的 `content-type` 为**空字符串**。因此"读体抛错/超时 → `unreadable`"只覆盖部分路径，**默认不存在的跨域判据**（未比较响应 origin 与页面 origin）。后果：当某条期望以 `urlContains` 命中一个跨域 opaque 接口时，会以 `bodyBytes=0`、`contentType=''` 命中 A2（并在 A4 同时报字段缺失），与验收第 5 条"跨域不可读响应不产生误报"不符；未配置期望时因 content-type 为空不触发。修法二选一：采集层读体前比较响应 origin 与页面 origin，跨域直接置 `unreadable`（贴合 §1/§2）；或规则层把 `bodyBytes===0 && contentType===''` 视为不可读跳过。该缺陷在审查补充中定位，处置见任务节点。
 6. `evidence.expected` 仅在 A4 命中时置真；期望 URL 只命中 A3/A2 时不体现“命中期望”，排查时需对照 `api_expectations` 配置自查。
