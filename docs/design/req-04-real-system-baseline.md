@@ -295,7 +295,7 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
    a–d 属新增交付范围，须另建需求后拆任务（req#4 已拆解完成，不可追加任务）。
 6. **AI 演示口径**：当前 `.env` 的 `AI_PROVIDER=deepseek` 密钥无效（401），靶站开启 AI 同样会失败；答辩若需 AI 根因，按下列顺序取证据：① 引用共享库 `data/inspector.db` 已存的 7 条**真实**模型输出（`diagnoses.model='deepseek-flash'`、`latency_ms` 2.1–2.6s、创建于 2026-11-11、项目 `7c809396`＝演示业务系统 `http://127.0.0.1:4000`，原文在 `raw` 字段）——真实调用产物、靶站非敏感、不需新增外发、不需 key；② 修复密钥后再生成；③ 显式切 `AI_PROVIDER=mock` 兜底，且 **mock 产物为模板文本，报告与答辩材料须标注「mock 生成、非模型输出」**，不得作为 AI 能力证据。共享库现存 14 条 `ai_status=done` 均为历史数据（11-11 `deepseek-flash` 7 条、11-23 10:07 `mock` 7 条），不含真实系统内容；共享库 `data/inspector.db` 未被 14:38 那轮写入（最近巡检为 10:07）。
 7. **run-1/2/3 定性补充**：三轮均在 AI 开启态执行，报告不得只标注 run-1 为「AI 开启态」而默认 run-2/run-3 合规；R2 正式轮的合规性以隔离实例 `ai.enabled=false`、项目 `aiEnabled=false` 与 `allowedHosts` 三项回读为据（§B.3-5、§B.3-7）。
-8. **真实系统项目现态（2026-11-23 14:58 实测）**：〔**本条现态已被 §B.14-1 更正**：14:58 实测 `ai_enabled=1`，15:01:31 该行被写为 `ai_enabled=0`（`updated_at=2026-11-23T07:01:31.484Z`），写入方未确认；`PUT` 置 false **不必再做**，只保留常规回读。以下为 14:58 的原始表述〕共享库 `projects` 表中 `dd5a67d8-…`（真实系统）`ai_enabled=1`，与「真实系统一律 AI 关闭」的政策不一致；在该项目上发起巡检仍会进入 AI 链路（密钥无效只会 401，不产生模型输出，但属重复外发尝试）。处置二择一：`PUT /api/projects/dd5a67d8-…` 只提交变化字段并**省略 password**（`repositories/projects.ts:230`）置 `aiEnabled=false`；或明确限定该实例不再对该项目发起巡检。处置结果记入执行节点。
+8. **真实系统项目现态（2026-11-23 14:58 实测）**：〔**本条现态已被 §B.15-1 更正**：14:58 实测 `ai_enabled=1`，15:01:31 该行被写为 `ai_enabled=0`（`updated_at=2026-11-23T07:01:31.484Z`），写入方未确认；`PUT` 置 false **不必再做**，只保留常规回读。以下为 14:58 的原始表述〕共享库 `projects` 表中 `dd5a67d8-…`（真实系统）`ai_enabled=1`，与「真实系统一律 AI 关闭」的政策不一致；在该项目上发起巡检仍会进入 AI 链路（密钥无效只会 401，不产生模型输出，但属重复外发尝试）。处置二择一：`PUT /api/projects/dd5a67d8-…` 只提交变化字段并**省略 password**（`repositories/projects.ts:230`）置 `aiEnabled=false`；或明确限定该实例不再对该项目发起巡检。处置结果记入执行节点。
 
 ### B.6 run-2 前置：报告事实对齐与回读项（2026-11-23 14:5x，架构师）
 
@@ -425,7 +425,7 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
 5. **本节曾被误删并恢复**：本节自提交 `bf5f1d5`（15:12:58）入档，随后被并发写入覆盖丢失，由架构师按该提交原文恢复（入口 `df80269` 之后的修复提交）；原标「15:40」系超前时间戳，按提交时间改为 15:12。恢复时同步修正其第 1 条内「15:35」为「同日一次批量替换」（不以时钟点记不可复现事件）。
 
 
-### B.14 AI 外发核查补记与修复清单（2026-11-23 15:45，架构师；按外发审计方法复核代码）
+### B.17 AI 外发核查补记与修复清单（2026-11-23 15:45，架构师；按外发审计方法复核代码）
 
 1. **调用链与门控（实测）**：调用点为 `apps/server/src/modules/ai/client.ts:27`（`POST {baseUrl}/chat/completions`），门控为 `runner.ts:260` 的 `inspection.aiEnabled && isAiUsable()`；`config.ts:31` 的 `AI_ENABLED` 默认为 **true**，项目级 `aiEnabled` 亦为独立开关——任一层漏设即触发外发，因此**前置回读断言**（health + project + inspection 三处 `aiEnabled=false`）是唯一可靠防线，本轮 run-2 已按此执行。
 2. **载荷范围（实测）**：prompt 只插入 `summarizeDom`/`summarizeConsole`/`summarizeNetwork`/`summarizeEvidence` 的结构化摘要，issue 标题截断 40 字、修复历史截断 2000 字；**不发送整页 HTML、截图、Cookie 与凭据**。
