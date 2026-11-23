@@ -178,6 +178,41 @@ document.getElementById('load-report').addEventListener('click', () => {
 </script>
 `);
 
+// req#1 T5：交互巡检靶页 —— 正常反馈 / 禁用态 / 无响应 / 网络信号 / 路由跳转 / 危险文案
+const NO_RESPONSE_PAGE = LAYOUT('交互响应检测', `
+<h1>交互响应检测</h1>
+<div class="card" style="max-width:680px">
+  <p class="hint">本页供交互巡检使用：正常按钮应有可见反馈或请求，无监听器的按钮应被判为点击无响应。</p>
+  <div class="toolbar" style="flex-wrap:wrap">
+    <button id="btn-save" class="primary">保存</button>
+    <button id="btn-disabled" disabled>提交审核</button>
+    <button id="btn-dead">立即处理</button>
+    <button id="btn-network">刷新统计</button>
+    <button id="btn-route">前往设置</button>
+    <button id="btn-danger-text">删除订单</button>
+  </div>
+  <div id="no-response-feedback" class="hint" role="status"></div>
+</div>
+<script>
+  document.getElementById('btn-save').addEventListener('click', function () {
+    document.getElementById('no-response-feedback').textContent = '已保存 ' + new Date().toLocaleTimeString();
+  });
+  document.getElementById('btn-network').addEventListener('click', function () {
+    fetch('/api/orders')
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        document.getElementById('no-response-feedback').textContent = '订单数 ' + data.total;
+      })
+      .catch(function () {
+        document.getElementById('no-response-feedback').textContent = '刷新失败';
+      });
+  });
+  document.getElementById('btn-route').addEventListener('click', function () {
+    location.href = '/settings';
+  });
+</script>
+`);
+
 const SETTINGS = LAYOUT('设置', `
 <h1>系统设置</h1>
 <div class="card" style="max-width:560px">
@@ -358,7 +393,7 @@ function html(res, body, status = 200) {
 
 const PROTECTED = new Set([
   '/dashboard', '/orders', '/reports', '/settings', '/overlap', '/empty', '/clipped', '/slow', '/layout',
-  '/api-broken', '/api-invalid', '/api-empty-body', '/api-html-body', '/api-large',
+  '/api-broken', '/api-invalid', '/api-empty-body', '/api-html-body', '/api-large', '/no-response',
 ]);
 
 const server = http.createServer((req, res) => {
@@ -447,6 +482,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/orders') return html(res, ORDERS);
   if (pathname === '/reports') return html(res, REPORTS);
   if (pathname === '/settings') return html(res, SETTINGS);
+  if (pathname === '/no-response') return html(res, NO_RESPONSE_PAGE);
   if (pathname === '/overlap') return html(res, OVERLAP);
   if (pathname === '/clipped') return html(res, CLIPPED);
   if (pathname === '/empty') return html(res, EMPTY);
@@ -483,4 +519,5 @@ server.listen(PORT, HOST, () => {
   console.log('[mock-site] 账号 demo / demo123；页面：/dashboard /orders /reports /settings /overlap /empty /slow /layout');
   console.log('[mock-site] 视觉比对变体：GET/POST /api/mock/layout {variant:1|2}');
   console.log('[mock-site] 接口结构缺陷页：/api-broken /api-invalid /api-empty-body /api-html-body /api-large');
+  console.log('[mock-site] 交互巡检页：/no-response（#btn-save/#btn-disabled/#btn-dead/#btn-network/#btn-route/#btn-danger-text）');
 });

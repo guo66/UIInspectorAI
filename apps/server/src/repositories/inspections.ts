@@ -4,10 +4,12 @@ import type {
   DomSummary,
   InspectionDto,
   InspectionProgress,
+  InteractionLog,
   NetworkEntry,
   PageResultDto,
   VisualDiffSummary,
 } from '@uiai/shared';
+import { normalizeInteractionLog } from '@uiai/shared';
 import { getDb } from '../db/index.js';
 import { notFound } from '../lib/errors.js';
 
@@ -43,6 +45,7 @@ interface PageResultRow {
   network_log: string | null;
   dom_summary: string | null;
   visual_diff: string | null;
+  interaction_log: string | null;
   error: string | null;
   seq: number;
   issue_count?: number;
@@ -180,6 +183,8 @@ export interface PageResultInput {
   domSummary: DomSummary | null;
   /** 视觉比对结果摘要；未比对（含全局关闭）为 null */
   visualDiff?: VisualDiffSummary | null;
+  /** 交互步骤执行记录；未执行交互（含全局关闭/未配置）为空数组 */
+  interactionLog?: InteractionLog | null;
   error: string | null;
   seq: number;
 }
@@ -190,8 +195,8 @@ export function createPageResult(input: PageResultInput): string {
     .prepare(
       `INSERT INTO page_results
         (id, inspection_id, url, route_name, status, http_status, load_ms, screenshot, snapshot,
-         console_log, network_log, dom_summary, visual_diff, error, seq)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         console_log, network_log, dom_summary, visual_diff, interaction_log, error, seq)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -207,6 +212,7 @@ export function createPageResult(input: PageResultInput): string {
       JSON.stringify(input.networkLog),
       input.domSummary ? JSON.stringify(input.domSummary) : null,
       input.visualDiff ? JSON.stringify(input.visualDiff) : null,
+      input.interactionLog && input.interactionLog.length > 0 ? JSON.stringify(input.interactionLog) : null,
       input.error,
       input.seq,
     );
@@ -220,6 +226,16 @@ function parseVisualDiff(raw: string | null): VisualDiffSummary | null {
   } catch {
     // 历史或损坏的 JSON 不影响页面结果读取
     return null;
+  }
+}
+
+function parseInteractionLog(raw: string | null): InteractionLog {
+  if (!raw) return [];
+  try {
+    return normalizeInteractionLog(JSON.parse(raw));
+  } catch {
+    // 历史或损坏的 JSON 不影响页面结果读取
+    return [];
   }
 }
 
@@ -237,6 +253,7 @@ function toPageDto(row: PageResultRow): PageResultDto {
     issueCount: row.issue_count ?? 0,
     error: row.error,
     visualDiff: parseVisualDiff(row.visual_diff),
+    interactionLog: parseInteractionLog(row.interaction_log),
   };
 }
 

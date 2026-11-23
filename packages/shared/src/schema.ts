@@ -11,6 +11,7 @@ import {
   ApiExpectationsSchema,
   BASELINE_SOURCES,
   InteractionConfigSchema,
+  InteractionLogSchema,
   VisualConfigSchema,
   VisualDiffSchema,
 } from './enhancement.js';
@@ -259,6 +260,8 @@ export const PageResultDtoSchema = z.object({
   error: z.string().nullable(),
   /** req#1：视觉比对结果摘要；未比对（含全局关闭）为 null */
   visualDiff: VisualDiffSchema.nullable().optional(),
+  /** req#1：交互步骤执行记录；未执行交互（含全局关闭/未配置）为空数组 */
+  interactionLog: InteractionLogSchema.optional(),
 });
 
 /* -------------------------------- 视觉基线 -------------------------------- */

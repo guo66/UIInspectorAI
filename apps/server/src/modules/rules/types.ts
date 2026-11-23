@@ -3,6 +3,7 @@ import type {
   ApiResponseSample,
   ConsoleEntry,
   DomSummary,
+  InteractionLog,
   NetworkEntry,
   RawIssue,
   VisualConfig,
@@ -41,6 +42,8 @@ export interface RuleContext {
   apiResponses?: ApiResponseSample[];
   /** 项目配置的接口结构期望；缺省视为空数组（只做通用结构检查） */
   apiExpectations?: ApiExpectation[];
+  /** 交互步骤执行记录（采集阶段产出）；缺省视为未执行交互 */
+  interactions?: InteractionLog;
 }
 
 export interface Rule {

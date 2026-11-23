@@ -19,6 +19,8 @@ export interface PageCollectors {
   networkLog: NetworkEntry[];
   /** XHR/fetch 响应样本（按响应完成时间排序），供接口结构规则消费 */
   apiResponses: ApiResponseSample[];
+  /** 页面内累计的接口请求数（xhr/fetch/document），供交互四信号的“网络请求”判定 */
+  apiRequestCount: () => number;
   /** 等待进行中的响应体读取结束；超时或读取失败只标记 unreadable，不抛错 */
   settleApiBodies: (opts?: { timeoutMs?: number }) => Promise<void>;
   mainStatus: () => number | null;
@@ -33,6 +35,8 @@ export function attachCollectors(page: Page): PageCollectors {
   const requestStart = new Map<string, number>();
   const pendingBodies: Promise<void>[] = [];
   let mainStatus: number | null = null;
+  /** 请求级计数（与 networkLog 的响应记录区分：点击后发出但未返回的请求也应算“已发出”） */
+  let apiRequestCount = 0;
   let settled = false;
 
   const pushConsole = (entry: ConsoleEntry) => {
@@ -58,6 +62,8 @@ export function attachCollectors(page: Page): PageCollectors {
 
   const onRequest = (req: { url: () => string; method: () => string; resourceType: () => string }) => {
     const url = req.url();
+    const type = req.resourceType();
+    if (type === 'xhr' || type === 'fetch' || type === 'document') apiRequestCount += 1;
     if (networkLog.length < MAX_ENTRIES * 5) requestStart.set(url, Date.now());
   };
 
@@ -180,6 +186,7 @@ export function attachCollectors(page: Page): PageCollectors {
     consoleLog,
     networkLog,
     apiResponses,
+    apiRequestCount: () => apiRequestCount,
     settleApiBodies,
     mainStatus: () => mainStatus,
     detach: () => {

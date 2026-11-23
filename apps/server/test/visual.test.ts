@@ -59,8 +59,12 @@ const visualIssues = (issues: RawIssue[]) => issues.filter((i) => i.type === 'vi
 
 describe('R9 视觉布局变化判定', () => {
   it('注册表包含 R9 且顺序在既有 8 条之后', () => {
-    expect(rules.map((r) => r.id)).toContain('R9_visual_change');
-    expect(rules[rules.length - 1].id).toBe('R9_visual_change');
+    const ids = rules.map((r) => r.id);
+    expect(ids).toContain('R9_visual_change');
+    const r9Index = ids.indexOf('R9_visual_change');
+    expect(r9Index).toBeGreaterThanOrEqual(8);
+    // 后续新增规则（R10/R11）可排在 R9 之后，但 R9 仍须在既有 8 条之后
+    expect(ids.slice(0, 8)).not.toContain('R9_visual_change');
   });
 
   it('差异占比恰好等于阈值即上报（边界含等号）', () => {

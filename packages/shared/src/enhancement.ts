@@ -292,6 +292,81 @@ export function normalizeVisualConfig(value: unknown): VisualConfig {
   return parsed.success ? parsed.data : { ...DEFAULT_VISUAL_CONFIG };
 }
 
+/* ------------------------------ 交互执行结果 ------------------------------ */
+
+/** 单步执行结论：responded=有响应；no-response=四信号全无；skipped=安全门/环境跳过；refused=运行期拒绝 */
+export const INTERACTION_OUTCOMES = ['responded', 'no-response', 'skipped', 'refused'] as const;
+export type InteractionOutcome = (typeof INTERACTION_OUTCOMES)[number];
+
+/** 跳过/拒绝原因（写入 interaction_log，供前端与排查展示） */
+export const INTERACTION_SKIP_REASONS = [
+  'globally_disabled',
+  'route_unmatched',
+  'route_mismatch',
+  'submit_disabled',
+  /** 提交类步骤已启用但执行器尚未接入（T5 范围内不执行写操作，T6 接入后移除） */
+  'submit_pending',
+  'step_limit',
+  'dangerous_selector',
+  'element_not_found',
+  'not_visible',
+  'disabled',
+  'covered_by_overlay',
+  'click_failed',
+  'probe_error',
+  'page_closed',
+  'previous_step_navigated',
+] as const;
+export type InteractionSkipReason = (typeof INTERACTION_SKIP_REASONS)[number];
+
+export const InteractionBBoxSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+/** 四类响应信号快照 */
+export const InteractionSignalsSchema = z.object({
+  domChanged: z.boolean(),
+  networkSent: z.boolean(),
+  routeChanged: z.boolean(),
+  visibleFeedback: z.boolean(),
+});
+export type InteractionSignals = z.infer<typeof InteractionSignalsSchema>;
+
+/** 单步执行记录（落 page_results.interaction_log） */
+export const InteractionStepLogSchema = z.object({
+  stepIndex: z.number().int().min(0),
+  type: z.enum(INTERACTION_STEP_TYPES),
+  label: z.string().max(60).optional(),
+  selector: z.string().max(300),
+  routePath: z.string().max(500),
+  outcome: z.enum(INTERACTION_OUTCOMES),
+  signals: InteractionSignalsSchema.optional(),
+  durationMs: z.number().int().min(0).optional(),
+  bbox: InteractionBBoxSchema.optional(),
+  reason: z.enum(INTERACTION_SKIP_REASONS).optional(),
+  /** 点击元素可见文本（≤120 字符，用于证据与人工核对） */
+  elementText: z.string().max(120).optional(),
+  /** 该步声明的期望信号与实际生效超时（便于复核判定口径） */
+  expect: z.enum(INTERACTION_EXPECT_SIGNALS).optional(),
+  timeoutMs: z.number().int().min(0).optional(),
+});
+export type InteractionStepLog = z.infer<typeof InteractionStepLogSchema>;
+
+export const InteractionLogSchema = z.array(InteractionStepLogSchema);
+export type InteractionLog = z.infer<typeof InteractionLogSchema>;
+
+/** 未配置或未执行交互时的默认值 */
+export const DEFAULT_INTERACTION_LOG: readonly InteractionStepLog[] = [];
+
+/** 存量 NULL 或历史非法记录按空数组返回，避免一条坏日志打断页面结果读取 */
+export function normalizeInteractionLog(value: unknown): InteractionStepLog[] {
+  const parsed = InteractionLogSchema.safeParse(value ?? []);
+  return parsed.success ? parsed.data : [];
+}
+
 /* --------------------------- 依赖项目路由的交叉校验 --------------------------- */
 
 export const EnhancementConfigInputSchema = z.object({

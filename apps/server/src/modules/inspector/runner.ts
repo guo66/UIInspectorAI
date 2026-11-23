@@ -19,6 +19,8 @@ import { applyCookies, login, type LoginInput } from './login.js';
 import { attachCollectors, captureArtifacts, collectDomSummary, probeOverlaps } from './collector.js';
 import { applyVisualSuppression, runRules } from '../rules/index.js';
 import { runVisualCompare } from '../visual/baseline.js';
+import { runInteractionSteps } from '../interaction/executor.js';
+import { INTERACTION_MAX_STEPS_PER_PAGE, type InteractionStepLog } from '@uiai/shared';
 import { createIssues, listIssues } from '../../repositories/issues.js';
 import { diagnoseIssueById } from '../ai/service.js';
 import { isAiUsable } from '../ai/diagnose.js';
@@ -139,6 +141,30 @@ async function runInspection(inspectionId: string): Promise<void> {
           visualConfig: project.visualConfig,
         });
 
+        // 交互步骤：安全门 → 点击 → 四信号采集；任何失败只降级该环节，不影响页面结果
+        let interactionLog: InteractionStepLog[] = [];
+        try {
+          const interaction = await runInteractionSteps({
+            page,
+            pageUrl: url,
+            routePath: route.path,
+            projectRoutePaths: routes.map((item) => item.path),
+            interactionConfig: project.interactionConfig,
+            interactionEnabled: config.enhancement.interactionEnabled,
+            maxStepsPerPage: Math.min(config.enhancement.maxStepsPerPage, INTERACTION_MAX_STEPS_PER_PAGE),
+            getRequestCount: collectors.apiRequestCount,
+            // 存量配置引用已删除页面时只在首屏记录一次 route_unmatched，避免每页重复
+            includeUnmatchedSteps: index === 0,
+          });
+          interactionLog = interaction.log;
+          if (interaction.log.length > 0) {
+            // 点击可能触发新的 XHR/fetch：再结算一次响应体，让 R8/R11 覆盖交互触发的接口异常
+            await collectors.settleApiBodies();
+          }
+        } catch (err) {
+          logger.warn({ err, route: route.name }, '交互执行整体失败，已跳过该环节');
+        }
+
         // 规则检测：纯函数，不依赖 AI；单条规则抛错已在执行器内隔离
         const rawIssues = runRules({
           url,
@@ -153,6 +179,7 @@ async function runInspection(inspectionId: string): Promise<void> {
           visualConfig: project.visualConfig,
           apiResponses: collectors.apiResponses,
           apiExpectations: project.apiExpectations,
+          interactions: interactionLog,
         });
         // 同页已由布局类静态规则报出异常时，视觉结论让位并记录抑制来源
         const suppression = applyVisualSuppression(rawIssues, visualDiff);
@@ -173,6 +200,7 @@ async function runInspection(inspectionId: string): Promise<void> {
           networkLog: collectors.networkLog,
           domSummary,
           visualDiff,
+          interactionLog,
           error: null,
           seq: index,
         });
