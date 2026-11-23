@@ -191,7 +191,8 @@ const breadcrumbs = computed<Crumb[]>(() => {
       return [{ label: '巡检报告', to: '/reports' }, { label: '报告详情' }];
     case 'overview':
     default:
-      return [{ label: '概览' }];
+      // 概览是根页：顶栏不重复页面标题，只显示产品名
+      return [{ label: 'UI Inspector AI' }];
   }
 });
 

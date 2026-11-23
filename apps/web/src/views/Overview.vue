@@ -47,14 +47,18 @@
             <p class="kpi-value">{{ card.value }}</p>
             <div class="kpi-meta">
               <p class="kpi-context">{{ card.context }}</p>
-              <div v-if="card.spark" class="kpi-spark" aria-hidden="true">
-                <span
-                  v-for="(item, index) in card.spark"
-                  :key="index"
-                  class="spark-bar"
-                  :class="{ 'spark-bar--today': index === card.spark.length - 1 }"
-                  :style="{ height: sparkHeight(item, card.spark) }"
-                />
+              <!-- 趋势区四卡等高：有足够历史数据画完整 7 日柱，无数据留弱文案占位 -->
+              <div class="kpi-trend">
+                <div v-if="card.spark" class="kpi-spark" aria-hidden="true">
+                  <span v-for="(item, index) in card.spark" :key="index" class="spark-slot">
+                    <span
+                      class="spark-bar"
+                      :class="{ 'spark-bar--today': index === card.spark.length - 1 }"
+                      :style="{ height: sparkHeight(item, card.spark) }"
+                    />
+                  </span>
+                </div>
+                <span v-else class="kpi-trend-note">{{ card.note ?? '暂无历史数据' }}</span>
               </div>
             </div>
             <p v-if="card.change !== null" class="kpi-change">
@@ -266,12 +270,21 @@ interface KpiCard {
   context: string;
   icon: Component;
   spark?: number[];
+  note?: string;
   change: number | null;
+}
+
+/** 近 7 日有记录的天数：少于 2 天时柱状趋势不成形，改用弱文案占位 */
+function activeDays(series: number[]): number {
+  return series.filter((value) => value > 0).length;
 }
 
 const kpiCards = computed<KpiCard[]>(() => {
   const overview = stats.value;
   const days = summary.value.days;
+  const taskSeries = days.map((day) => day.count);
+  const issueSeries = days.map((day) => day.issueCount);
+  const partialNote = (count: number) => (count === 1 ? '近 7 天仅 1 天有记录' : '暂无历史数据');
   return [
     {
       key: 'projects',
@@ -287,7 +300,8 @@ const kpiCards = computed<KpiCard[]>(() => {
       value: formatCount(overview?.inspectionCount),
       context: `近 7 天 ${last7Days.value.count} 次`,
       icon: VideoPlay,
-      spark: days.map((day) => day.count),
+      spark: activeDays(taskSeries) >= 2 ? taskSeries : undefined,
+      note: partialNote(activeDays(taskSeries)),
       change: compareWithPrevious(last7Days.value.count, summary.value.previous.count),
     },
     {
@@ -296,7 +310,8 @@ const kpiCards = computed<KpiCard[]>(() => {
       value: formatCount(overview?.issueCount),
       context: `其中高危 ${overview?.highIssueCount ?? 0} 条`,
       icon: Warning,
-      spark: days.map((day) => day.issueCount),
+      spark: activeDays(issueSeries) >= 2 ? issueSeries : undefined,
+      note: partialNote(activeDays(issueSeries)),
       change: compareWithPrevious(last7Days.value.issueCount, summary.value.previous.issueCount),
     },
     {
@@ -516,10 +531,9 @@ onBeforeUnmount(() => {
 
 .kpi-meta {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--uiai-space-3);
-  min-height: var(--uiai-space-5);
+  flex-direction: column;
+  gap: var(--uiai-space-1);
+  min-height: calc(var(--uiai-space-5) + var(--uiai-font-caption-line) + var(--uiai-space-1));
 }
 
 .kpi-context {
@@ -529,16 +543,31 @@ onBeforeUnmount(() => {
   color: var(--uiai-text-3);
 }
 
+/* 趋势区：四卡统一 24px 高，画完整 7 日柱或显示弱文案占位 */
+.kpi-trend {
+  display: flex;
+  align-items: center;
+  height: var(--uiai-space-5);
+}
+
 .kpi-spark {
   display: flex;
   align-items: flex-end;
   gap: var(--uiai-space-1);
-  height: var(--uiai-space-5);
-  flex-shrink: 0;
+  height: 100%;
+}
+
+.spark-slot {
+  display: flex;
+  align-items: flex-end;
+  width: var(--uiai-space-1);
+  height: 100%;
+  border-radius: var(--uiai-radius-xs);
+  background: var(--uiai-bg);
 }
 
 .spark-bar {
-  width: var(--uiai-space-1);
+  width: 100%;
   min-height: var(--uiai-space-1);
   border-radius: var(--uiai-radius-xs);
   background: var(--uiai-primary-subtle-hover);
@@ -546,6 +575,12 @@ onBeforeUnmount(() => {
 
 .spark-bar--today {
   background: var(--uiai-primary);
+}
+
+.kpi-trend-note {
+  font-size: var(--uiai-font-caption-size);
+  line-height: var(--uiai-font-caption-line);
+  color: var(--uiai-text-disabled);
 }
 
 .kpi-change {

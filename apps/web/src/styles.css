@@ -632,8 +632,6 @@ a:hover {
 }
 
 .el-pagination {
-  --el-pagination-button-color: var(--uiai-text-2);
-  --el-pagination-hover-color: var(--uiai-primary);
   display: flex;
   align-items: center;
   gap: var(--uiai-space-2);
