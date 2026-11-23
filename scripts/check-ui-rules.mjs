@@ -1,9 +1,14 @@
-// 壳层与控件规则校验：node scripts/check-ui-rules.mjs --base-url <前端地址> --inspection-id <巡检ID>
-// 断言：① 概览存在唯一 h1（28px/600），其余六页按其当前标题（h1 或过渡期 .page-title）判定标题存在与唯一；
-//       七条路由的面包屑均不重复当前页标题，详情页保留上级；
-//       ② KPI 卡内无迷你趋势柱与装饰图标（三档为 0）、四卡基线对齐、390 档卡间距 16px；
-//       ③ 环形图严重度色板取 --uiai-chart-high/medium/low；
-//       ④ 按钮/输入高度 ≥40px，窄屏（390）实体操作 ≥44px；⑤ 三档无页面级横向滚动。
+// 界面规则校验（壳层 + 概览 + 列表组）：node scripts/check-ui-rules.mjs --base-url <前端地址> --inspection-id <巡检ID>
+// 断言分组：
+//   ① 概览强制唯一 h1（28px/600）；项目管理/巡检任务/异常列表（req#3 R2）为唯一 h1；
+//      其余页面按其当前标题（h1 或过渡期 .page-title）判定标题唯一与一致，待所属任务改为 h1 后置 titleStrict；
+//   ② 七条路由面包屑不重复当前页标题、详情页保留上级；
+//   ③ 概览 KPI：装饰元素三档为 0、四卡基线对齐、390 卡间距 16px、严重度色点取图表令牌且与语义色解耦；
+//   ④ 列表页表格规范：表头 44px/13px、行 48px、工具条位于卡片首行且操作右对齐到内容边界；
+//   ⑤ 响应式：768 隐藏次要列、390 表格在容器内滚动且页面无横向滚动；
+//   ⑥ 三态：空态（含两种空态与清除筛选）、加载骨架、错误重试；
+//   ⑦ 弹窗两段结构、抽屉三段结构与宽度（720px，窄屏近全屏）；
+//   ⑧ 控件高度：实体按钮/输入/选择器 ≥40px，390 档 ≥44px。
 // 退出码：0 全部通过；1 参数缺失或存在不通过项。
 import { chromium } from 'playwright';
 
@@ -25,20 +30,61 @@ if (!inspectionId) {
   process.exit(1);
 }
 const browserChannel = readArg('browser', 'BROWSER_CHANNEL') ?? 'msedge';
+const root = baseUrl.replace(/\/$/, '');
 
-/** 路由 → 期望页面标题与面包屑（parent 表示详情页必须保留的上级） */
+/** 路由 → 期望标题与面包屑；titleStrict=true 表示该页必须存在唯一 h1（28px/600） */
 const ROUTES = [
-  // titleStrict：概览已由 req#2 T1 改为唯一 h1，断言强制生效；
-  // 其余六页的 h1 改造归属 req#3 的列表组与详情·报告组，本脚本先校验标题唯一与文本一致，
-  // 待对应任务交付后逐条改为 titleStrict。
   { path: '/', name: '概览', parent: null, titleStrict: true },
-  { path: '/projects', name: '项目管理', parent: null, titleStrict: false },
-  { path: '/inspections', name: '巡检任务', parent: null, titleStrict: false },
+  { path: '/projects', name: '项目管理', parent: null, titleStrict: true },
+  { path: '/inspections', name: '巡检任务', parent: null, titleStrict: true },
   { path: `/inspections/${inspectionId}`, name: '巡检结果', parent: '巡检任务', titleStrict: false },
-  { path: '/issues', name: '异常列表', parent: null, titleStrict: false },
+  { path: '/issues', name: '异常列表', parent: null, titleStrict: true },
   { path: '/reports', name: '巡检报告', parent: null, titleStrict: false },
   { path: `/reports/${inspectionId}`, name: '巡检报告', parent: '报告列表', titleStrict: false },
 ];
+
+const LIST_PAGES = [
+  { path: '/projects', name: '项目管理' },
+  { path: '/inspections', name: '巡检任务' },
+  { path: '/issues', name: '异常列表' },
+];
+
+/** 接口路径锚定正则：不可用通配前缀，否则 Vite 的 /src/api/x.ts 模块会被拦成 JSON（设计 §15） */
+const API = {
+  stats: /\/api\/stats\/overview(\?|$)/,
+  projects: /\/api\/projects(\?|$)/,
+  inspections: /\/api\/inspections(\?|$)/,
+  issues: /\/api\/issues(\?|$)/,
+};
+
+const EMPTY_OVERVIEW = {
+  projectCount: 0,
+  inspectionCount: 0,
+  issueCount: 0,
+  highIssueCount: 0,
+  recentInspections: [],
+  severityDistribution: [
+    { severity: 'high', count: 0 },
+    { severity: 'medium', count: 0 },
+    { severity: 'low', count: 0 },
+  ],
+};
+const SAMPLE_PROJECT = {
+  id: 'p-check-1',
+  name: '校验用项目',
+  baseUrl: 'http://127.0.0.1:1',
+  loginUrl: null,
+  loginType: 'none',
+  username: null,
+  routes: [{ name: '首页', path: '/' }],
+  aiEnabled: false,
+  hasPassword: false,
+  lastInspectionStatus: null,
+  lastInspectionAt: null,
+};
+
+const okBody = (data) => JSON.stringify({ ok: true, data });
+const errBody = (code, message) => JSON.stringify({ ok: false, error: { code, message } });
 
 const failures = [];
 function check(ok, message) {
@@ -48,8 +94,9 @@ function check(ok, message) {
 
 const browser = await chromium.launch({ channel: browserChannel });
 
-async function withPage(width, height, fn) {
+async function withPage(width, height, fn, routes = []) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  for (const [pattern, handler] of routes) await context.route(pattern, handler);
   const page = await context.newPage();
   const errors = [];
   page.on('console', (msg) => {
@@ -65,7 +112,7 @@ async function withPage(width, height, fn) {
 }
 
 async function goto(page, path) {
-  await page.goto(`${baseUrl.replace(/\/$/, '')}${path}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.goto(`${root}${path}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForLoadState('networkidle').catch(() => {});
   await page.waitForTimeout(400);
 }
@@ -81,7 +128,7 @@ const readShell = (page) =>
       [...document.querySelectorAll(selector)]
         .filter((el) => visible(el) && (!filter || filter(el)))
         .map((el) => Math.round(el.getBoundingClientRect().height));
-    // 令牌值解析：把 var(--token) 交给临时元素求值，得到与组件一致的计算色
+    // 令牌值解析：交给临时元素求值，得到与组件一致的计算色
     const resolve = (token, prop = 'color') => {
       const probe = document.createElement('span');
       probe.style[prop] = `var(${token})`;
@@ -90,8 +137,11 @@ const readShell = (page) =>
       probe.remove();
       return value;
     };
+    const card = document.querySelector('.card');
+    const toolbar = document.querySelector('.table-toolbar');
+    const scroller = document.querySelector('.el-table .el-scrollbar__wrap');
+    const actions = document.querySelector('.table-toolbar__actions');
     return {
-      // 概览必须存在唯一 h1；不使用 .page-title 兜底（验收 2）
       h1Count: h1s.length,
       title: h1?.textContent?.trim() ?? '',
       titleFontSize: h1Style?.fontSize ?? '',
@@ -100,19 +150,17 @@ const readShell = (page) =>
       legacyTitle: document.querySelector('.page-title')?.textContent?.trim() ?? '',
       breadcrumb: crumb ? crumb.textContent.replace(/\s+/g, ' ').trim() : '',
       kpiDeco: document.querySelectorAll('.kpi-spark, .spark-bar, .kpi-icon').length,
-      // 四卡几何：数值顶边、上下文首行顶边、卡底、卡间距（单列时为纵向间隔）
       kpiCards: [...document.querySelectorAll('.kpi-card')]
-        .filter((card) => visible(card) && card.querySelector('.kpi-value'))
-        .map((card) => {
-          const value = card.querySelector('.kpi-value');
-          const context = card.querySelector('.kpi-context');
-          const box = card.getBoundingClientRect();
+        .filter((element) => visible(element) && element.querySelector('.kpi-value'))
+        .map((element) => {
+          const value = element.querySelector('.kpi-value');
+          const context = element.querySelector('.kpi-context');
+          const box = element.getBoundingClientRect();
           return {
             valueTop: Math.round(value.getBoundingClientRect().top),
             contextTop: context ? Math.round(context.getBoundingClientRect().top) : null,
             top: Math.round(box.top),
             bottom: Math.round(box.bottom),
-            left: Math.round(box.left),
           };
         }),
       chartTokens: {
@@ -138,6 +186,31 @@ const readShell = (page) =>
           return el ? getComputedStyle(el).backgroundColor : '';
         })(),
       },
+      table: {
+        headerHeights: heights('.el-table__header th'),
+        headerFontSize: (() => {
+          const th = document.querySelector('.el-table__header th .cell');
+          return th ? getComputedStyle(th).fontSize : '';
+        })(),
+        rowHeights: heights('.el-table__body .el-table__row'),
+        headerCells: document.querySelectorAll('.el-table__header th').length,
+        rows: document.querySelectorAll('.el-table__body .el-table__row').length,
+        toolbarInsideCard: Boolean(card && toolbar && card.contains(toolbar)),
+        // 与工具条内容右边界比较：工具条自身有 padding-right，不能直接比卡片外边界
+        actionsInsetToContent: (() => {
+          if (!actions || !toolbar) return null;
+          const style = getComputedStyle(toolbar);
+          const contentRight = toolbar.getBoundingClientRect().right - parseFloat(style.paddingRight || '0');
+          return Math.round(contentRight - actions.getBoundingClientRect().right);
+        })(),
+        // Element Plus 的实际横向滚动容器是 .el-scrollbar__wrap
+        containerScrollable: scroller ? scroller.scrollWidth > scroller.clientWidth + 1 : false,
+        severityDots: document.querySelectorAll('.el-table__body .severity__dot').length,
+        fixedRightCells: document.querySelectorAll('.el-table__body tr td.el-table-fixed-column--right').length,
+      },
+      emptyStateText: document.querySelector('[data-testid="empty-state"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      skeletonRows: document.querySelectorAll('[data-testid="skeleton"] .skeleton-row').length,
+      errorState: Boolean(document.querySelector('[data-testid="error-state"]')),
       solidButtons: heights('.el-button', (el) => !el.classList.contains('is-link') && !el.classList.contains('is-text')),
       inputs: heights('.el-input__wrapper'),
       selects: heights('.el-select__wrapper'),
@@ -145,7 +218,9 @@ const readShell = (page) =>
     };
   });
 
-console.log('[check-ui-rules] 面包屑与页面标题（唯一 h1）');
+const spread = (list) => (list.length > 0 ? Math.max(...list) - Math.min(...list) : 999);
+
+console.log('[check-ui-rules] ① 页面标题与面包屑');
 for (const route of ROUTES) {
   let shell;
   await withPage(1440, 900, async (page) => {
@@ -161,7 +236,6 @@ for (const route of ROUTES) {
       `${route.path} h1 字重 ≥600（实测 ${shell.titleFontWeight || '无'}）`,
     );
   } else {
-    // 过渡判定：不得出现多个 h1，标题文本与期望一致；h1 改造完成后再收紧
     check(shell.h1Count <= 1, `${route.path} 标题未重复（h1 数量 ${shell.h1Count}）`);
     const current = shell.title || shell.legacyTitle;
     check(
@@ -169,10 +243,10 @@ for (const route of ROUTES) {
       `${route.path} 标题为「${current}」（期望「${route.name}」；h1 改造待该页所属任务）`,
     );
   }
-  // 面包屑重复判定必须基于页面实际标题：概览为 h1，其余六页在改为 h1 前为 .page-title，
+  // 面包屑重复判定必须基于页面实际标题：概览/列表页为 h1，其余在改为 h1 前为 .page-title，
   // 若标题取不到则断言会空转，故先校验标题存在再比对
   const currentTitle = shell.title || shell.legacyTitle;
-  check(currentTitle.length > 0, `${route.path} 存在页面标题（h1 或过渡期 .page-title）`);
+  check(currentTitle.length > 0, `${route.path} 当前页标题可识别（h1 或过渡期 .page-title）`);
   const repeats = currentTitle.length > 0 && shell.breadcrumb.includes(currentTitle);
   check(!repeats, `${route.path} 面包屑「${shell.breadcrumb}」不重复当前页标题「${currentTitle}」`);
   if (route.parent) {
@@ -180,7 +254,7 @@ for (const route of ROUTES) {
   }
 }
 
-console.log('\n[check-ui-rules] 概览 KPI 卡元素、卡间距与图表色板');
+console.log('\n[check-ui-rules] ② 概览 KPI 卡元素、卡间距与图表色板');
 for (const [width, height] of [
   [1440, 900],
   [768, 1024],
@@ -192,19 +266,16 @@ for (const [width, height] of [
     await page.waitForSelector('.kpi-value', { timeout: 8000 }).catch(() => {});
     shell = await readShell(page);
   });
-  // 口径：req#2 验收 6/9 与设计 §6.1（06803a8）均为「卡内装饰图标全宽度不保留」，三档都断言 0
   check(shell.kpiDeco === 0, `${width} 档 KPI 卡内迷你趋势柱/装饰图标数量为 0（实测 ${shell.kpiDeco}）`);
   if (width === 1440) {
     const values = shell.kpiCards.map((card) => card.valueTop);
     const contexts = shell.kpiCards.map((card) => card.contextTop).filter((value) => value !== null);
     const bottoms = shell.kpiCards.map((card) => card.bottom);
-    const spread = (list) => (list.length > 0 ? Math.max(...list) - Math.min(...list) : 999);
     check(shell.kpiCards.length === 4, `1440 档 KPI 卡数量为 4（实测 ${shell.kpiCards.length}）`);
     check(spread(values) <= 1, `1440 档四卡数值顶边一致（极差 ${spread(values)}px）`);
     check(spread(contexts) <= 1, `1440 档四卡上下文首行顶边一致（极差 ${spread(contexts)}px）`);
     check(spread(bottoms) <= 1, `1440 档四卡卡底一致（极差 ${spread(bottoms)}px）`);
     for (const key of ['high', 'medium', 'low']) {
-      // 图例只渲染计数大于 0 的严重度；缺项时跳过色点比对，但仍校验令牌本身
       if (shell.legendColors[key] === '') {
         check(shell.chartTokens[key] !== '', `1440 档图表令牌 --uiai-chart-${key} 已定义（无该严重度数据，跳过色点比对）`);
         continue;
@@ -214,13 +285,12 @@ for (const [width, height] of [
         `1440 档严重度色点 ${key} 取自图表令牌（色点 ${shell.legendColors[key]} / 令牌 ${shell.chartTokens[key]}）`,
       );
     }
-    const semantic = shell.semanticColors ?? {};
     for (const key of ['high', 'medium']) {
       const semanticKey = key === 'high' ? 'danger' : 'warning';
-      if (semantic[semanticKey] && shell.chartTokens[key]) {
+      if (shell.semanticColors[semanticKey] && shell.chartTokens[key]) {
         check(
-          semantic[semanticKey] !== shell.chartTokens[key],
-          `1440 档图表色板 ${key} 与语义色 --uiai-${semanticKey} 解耦（图表 ${shell.chartTokens[key]} / 语义 ${semantic[semanticKey]}）`,
+          shell.semanticColors[semanticKey] !== shell.chartTokens[key],
+          `1440 档图表色板 ${key} 与语义色 --uiai-${semanticKey} 解耦（图表 ${shell.chartTokens[key]} / 语义 ${shell.semanticColors[semanticKey]}）`,
         );
       }
     }
@@ -235,11 +305,284 @@ for (const [width, height] of [
     );
   }
   check(!shell.overflow, `${width} 档无页面级横向滚动`);
-  check(errors.length === 0, `${width} 档零 console error（实测 ${errors.length}）`);
+  check(errors.length === 0, `${width} 档概览零 console error（实测 ${errors.length}）`);
 }
 
-console.log('');
-console.log('[check-ui-rules] 控件高度（按钮 / 选择器 / 弹窗内输入）');
+console.log('\n[check-ui-rules] ③ 列表页表格规范与工具条（1440）');
+const headerCounts = {};
+for (const target of LIST_PAGES) {
+  let shell;
+  const errors = await withPage(1440, 900, async (page) => {
+    await goto(page, target.path);
+    shell = await readShell(page);
+  });
+  headerCounts[target.path] = shell.table.headerCells;
+  const headerOk = shell.table.headerHeights.length > 0 && shell.table.headerHeights.every((value) => value === 44);
+  check(headerOk, `${target.path} 表头行高 44px（实测 ${shell.table.headerHeights.join('/') || '无'}）`);
+  const rowsOk = shell.table.rowHeights.length === 0 || shell.table.rowHeights.every((value) => value === 48);
+  check(rowsOk, `${target.path} 数据行高 48px（实测 ${shell.table.rowHeights.join('/') || '无数据行'}）`);
+  check(shell.table.headerFontSize === '13px', `${target.path} 表头字号 13px（实测 ${shell.table.headerFontSize || '无'}）`);
+  check(shell.table.toolbarInsideCard, `${target.path} 工具条位于表格卡片首行`);
+  check(
+    shell.table.actionsInsetToContent !== null && Math.abs(shell.table.actionsInsetToContent) <= 1,
+    `${target.path} 工具条操作右对齐到内容边界（距内容右边界 ${shell.table.actionsInsetToContent}px）`,
+  );
+  check(!shell.overflow, `${target.path} 1440 档无页面级横向滚动`);
+  check(errors.length === 0, `${target.path} 1440 档零 console error（实测 ${errors.length}）`);
+}
+
+console.log('\n[check-ui-rules] ④ 响应式：768 隐藏次要列、390 容器内滚动');
+for (const target of LIST_PAGES) {
+  for (const [width, height] of [
+    [768, 1024],
+    [390, 844],
+  ]) {
+    let shell;
+    const errors = await withPage(width, height, async (page) => {
+      await goto(page, target.path);
+      shell = await readShell(page);
+    });
+    check(
+      shell.table.headerCells < headerCounts[target.path],
+      `${target.path} ${width} 档隐藏次要列（表头列数 ${shell.table.headerCells} < 1440 的 ${headerCounts[target.path]}）`,
+    );
+    check(!shell.overflow, `${target.path} ${width} 档无页面级横向滚动`);
+    if (width === 390) {
+      // 390 档允许两种正确形态：列宽超出时只在表格容器内滚动（读 .el-scrollbar__wrap）；
+      // 或隐藏次要列后完整适配（表头列数 ≤3）。两种都不允许页面级横向滚动（上面已断言）。
+      check(
+        shell.table.containerScrollable || shell.table.headerCells <= 3,
+        `${target.path} 390 档表格仅容器内滚动或完整适配（容器滚动 ${shell.table.containerScrollable} / 表头列数 ${shell.table.headerCells}）`,
+      );
+      check(shell.table.fixedRightCells > 0, `${target.path} 390 档行操作列固定（右固定单元格 ${shell.table.fixedRightCells} 个）`);
+    }
+    check(errors.length === 0, `${target.path} ${width} 档零 console error（实测 ${errors.length}）`);
+  }
+}
+
+console.log('\n[check-ui-rules] ⑤ 三态：空态 / 加载骨架 / 错误重试');
+{
+  let shell;
+  await withPage(
+    1440,
+    900,
+    async (page) => {
+      await goto(page, '/projects');
+      await page.waitForSelector('[data-testid="empty-state"]', { timeout: 6000 }).catch(() => {});
+      shell = await readShell(page);
+    },
+    [[API.projects, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) })]],
+  );
+  check(shell.emptyStateText.includes('还没有项目'), `项目管理空态文案为「还没有项目」（实测「${shell.emptyStateText}」）`);
+  check(shell.emptyStateText.includes('新增项目'), '项目管理空态提供「新增项目」主操作');
+  check(shell.table.headerHeights.length > 0, '项目管理空态仍保留表头（EmptyState 在 #empty 插槽内）');
+}
+{
+  let shell;
+  await withPage(
+    1440,
+    900,
+    async (page) => {
+      await goto(page, '/inspections');
+      await page.waitForSelector('[data-testid="empty-state"]', { timeout: 6000 }).catch(() => {});
+      shell = await readShell(page);
+    },
+    [
+      [API.projects, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) })],
+      [API.inspections, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) })],
+    ],
+  );
+  check(shell.emptyStateText.includes('尚未选择项目'), `巡检任务无项目时空态为「尚未选择项目」（实测「${shell.emptyStateText}」）`);
+}
+{
+  let shell;
+  await withPage(
+    1440,
+    900,
+    async (page) => {
+      await goto(page, '/inspections');
+      await page.waitForSelector('[data-testid="empty-state"]', { timeout: 6000 }).catch(() => {});
+      shell = await readShell(page);
+    },
+    [
+      [API.projects, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: okBody([SAMPLE_PROJECT]) })],
+      [API.inspections, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) })],
+    ],
+  );
+  check(
+    shell.emptyStateText.includes('还没有巡检记录'),
+    `巡检任务有项目无记录时空态为「还没有巡检记录」（实测「${shell.emptyStateText}」）`,
+  );
+}
+{
+  let shell;
+  await withPage(
+    1440,
+    900,
+    async (page) => {
+      await goto(page, '/issues');
+      await page.waitForSelector('[data-testid="empty-state"]', { timeout: 6000 }).catch(() => {});
+      shell = await readShell(page);
+    },
+    [[API.issues, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) })]],
+  );
+  check(shell.emptyStateText.includes('暂无异常'), `异常列表无数据空态为「暂无异常」（实测「${shell.emptyStateText}」）`);
+}
+{
+  let filtered;
+  let cleared;
+  await withPage(
+    1440,
+    900,
+    async (page) => {
+      await goto(page, '/issues');
+      await page.locator('.filter-severity').first().click();
+      const option = page.locator('.el-select-dropdown__item', { hasText: '高危' }).first();
+      await option.waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
+      await option.click();
+      await page.waitForSelector('[data-testid="empty-state"]', { timeout: 6000 }).catch(() => {});
+      filtered = await page.evaluate(() => ({
+        text: document.querySelector('[data-testid="empty-state"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+        hasClear: [...document.querySelectorAll('[data-testid="empty-state"] .el-button')].some((el) =>
+          el.textContent.includes('清除筛选'),
+        ),
+      }));
+      const clear = page.locator('[data-testid="empty-state"] .el-button', { hasText: '清除筛选' }).first();
+      if ((await clear.count()) > 0) await clear.click();
+      await page.waitForTimeout(600);
+      cleared = await page.evaluate(() => ({
+        stillFilteredEmpty: (document.querySelector('[data-testid="empty-state"]')?.textContent ?? '').includes('没有符合条件'),
+      }));
+    },
+    [[API.issues, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) })]],
+  );
+  check(filtered.text.includes('没有符合条件的异常'), `筛选用尽时空态为「没有符合条件的异常」（实测「${filtered.text}」）`);
+  check(filtered.hasClear, '筛选空态提供「清除筛选」操作');
+  check(!cleared.stillFilteredEmpty, '点击「清除筛选」后空态切换为「暂无异常」');
+}
+{
+  let shell;
+  const errors = await withPage(
+    1440,
+    900,
+    async (page) => {
+      // 加载态不等 networkidle：否则延迟接口先返回、骨架已经消失了
+      await page.goto(`${root}/issues`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForSelector('[data-testid="skeleton"]', { timeout: 8000 }).catch(() => {});
+      shell = await readShell(page);
+    },
+    [
+      [
+        API.issues,
+        async (route) => {
+          await new Promise((resolve) => setTimeout(resolve, 20000));
+          await route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) });
+        },
+      ],
+    ],
+  );
+  check(shell.skeletonRows >= 5, `异常列表加载态为骨架行（实测 ${shell.skeletonRows} 行）`);
+  check(!shell.errorState, '异常列表加载态不同时显示错误态');
+  check(errors.length === 0, `异常列表加载态零 console error（实测 ${errors.length}）`);
+}
+{
+  let shell;
+  let retried = false;
+  await withPage(
+    1440,
+    900,
+    async (page) => {
+      await goto(page, '/projects');
+      await page.waitForSelector('[data-testid="error-state"]', { timeout: 6000 }).catch(() => {});
+      shell = await readShell(page);
+      const retry = page.locator('[data-testid="error-state"] .el-button').first();
+      if ((await retry.count()) > 0) {
+        const request = page.waitForRequest(API.projects, { timeout: 5000 }).catch(() => null);
+        await retry.click();
+        retried = Boolean(await request);
+      }
+    },
+    [[API.projects, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '列表接口暂时不可用') })]],
+  );
+  check(shell.errorState, '项目管理请求失败时显示错误态');
+  check(shell.emptyStateText === '', '错误态不与空态同时出现');
+  check(retried, '点击「重试」重新发起列表请求');
+}
+
+console.log('\n[check-ui-rules] ⑥ 弹窗两段结构与抽屉三段结构');
+{
+  let dialog;
+  await withPage(1440, 900, async (page) => {
+    await goto(page, '/projects');
+    await page.locator('.page-header .el-button').first().click();
+    await page.waitForSelector('.el-dialog .form-section', { timeout: 6000 }).catch(() => {});
+    dialog = await page.evaluate(() => {
+      const body = document.querySelector('.el-dialog__body');
+      const sections = [...document.querySelectorAll('.el-dialog .form-section')];
+      const titles = sections.map((section) => {
+        const heading = section.querySelector('.form-section__title');
+        return { text: heading?.textContent?.trim() ?? '', fontSize: heading ? getComputedStyle(heading).fontSize : '' };
+      });
+      const label = document.querySelector('.el-dialog .el-form-item__label');
+      return {
+        sections: sections.length,
+        titles,
+        labelWidth: label ? Math.round(label.getBoundingClientRect().width) : null,
+        bodyScrollable: body ? getComputedStyle(body).overflowY : '',
+      };
+    });
+  });
+  check(dialog.sections === 2, `项目弹窗分两段（实测 ${dialog.sections} 段）`);
+  check(
+    dialog.titles.every((title) => title.fontSize === '16px'),
+    `弹窗段标题 16px（实测 ${dialog.titles.map((title) => title.fontSize).join('/') || '无'}）`,
+  );
+  check(
+    dialog.titles.some((title) => title.text.includes('基础信息')) && dialog.titles.some((title) => title.text.includes('登录配置')),
+    `弹窗段标题为「${dialog.titles.map((title) => title.text).join(' / ')}」`,
+  );
+  check(dialog.labelWidth === 110, `弹窗表单标签宽 110px（实测 ${dialog.labelWidth}px）`);
+  check(dialog.bodyScrollable === 'auto', `弹窗正文独立滚动（overflow-y: ${dialog.bodyScrollable}）`);
+}
+{
+  const listResponse = await fetch(`${root}/api/issues?limit=1`).then((res) => res.json()).catch(() => null);
+  const issue = listResponse?.data?.[0];
+  if (!issue) {
+    console.log('  skip  当前库无异常数据，跳过抽屉结构断言（需先执行一次巡检）');
+  } else {
+    for (const [width, height, expected] of [
+      [1440, 900, 720],
+      [390, 844, 390],
+    ]) {
+      let drawer;
+      await withPage(width, height, async (page) => {
+        await goto(page, `/issues?focus=${issue.id}`);
+        await page.waitForSelector('.el-drawer .drawer-section', { timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(400);
+        drawer = await page.evaluate(() => {
+          const el = document.querySelector('.el-drawer');
+          const titles = [...document.querySelectorAll('.el-drawer .drawer-section__title')].map((node) => ({
+            text: node.textContent.trim(),
+            fontSize: getComputedStyle(node).fontSize,
+          }));
+          return { width: el ? Math.round(el.getBoundingClientRect().width) : 0, titles };
+        });
+      });
+      check(Math.abs(drawer.width - expected) <= 1, `${width} 档抽屉宽度 ${expected}px（实测 ${drawer.width}px）`);
+      check(drawer.titles.length === 3, `${width} 档抽屉分三段（实测 ${drawer.titles.length} 段）`);
+      check(
+        ['摘要', '证据', 'AI 诊断'].every((name) => drawer.titles.some((title) => title.text === name)),
+        `${width} 档抽屉段标题为「${drawer.titles.map((title) => title.text).join(' / ')}」`,
+      );
+      check(
+        drawer.titles.every((title) => title.fontSize === '16px'),
+        `${width} 档抽屉段标题 16px（实测 ${drawer.titles.map((title) => title.fontSize).join('/')}）`,
+      );
+    }
+  }
+}
+
+console.log('\n[check-ui-rules] ⑦ 控件高度（按钮 / 选择器 / 弹窗内输入）');
 for (const [width, height, minSolid, minInput] of [
   [1440, 900, 40, 40],
   [390, 844, 44, 44],
@@ -249,7 +592,6 @@ for (const [width, height, minSolid, minInput] of [
   await withPage(width, height, async (page) => {
     await goto(page, '/inspections');
     shell = await readShell(page);
-    // 项目管理的新建弹窗提供可见输入框，用于第三类控件实测
     await goto(page, '/projects');
     const trigger = page.locator('.page-header .el-button').first();
     if ((await trigger.count()) > 0) {

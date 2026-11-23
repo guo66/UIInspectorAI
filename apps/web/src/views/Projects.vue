@@ -25,12 +25,12 @@
       />
       <LoadingState v-else-if="loading && projects.length === 0" :rows="5" label="正在加载项目列表" />
       <el-table v-else :data="projects" row-key="id">
-        <el-table-column label="项目名称" min-width="180" fixed="left">
+        <el-table-column label="项目名称" :min-width="compact ? 150 : 180" :fixed="compact ? false : 'left'">
           <template #default="{ row }">
             <span class="truncate" :title="row.name">{{ row.name }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="访问地址" min-width="220">
+        <el-table-column v-if="!compact" label="访问地址" min-width="220">
           <template #default="{ row }">
             <span class="mono truncate" :title="row.baseUrl">{{ row.baseUrl }}</span>
           </template>
@@ -58,7 +58,7 @@
             <span v-else class="muted">未巡检</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="132" fixed="right">
+        <el-table-column label="操作" :width="compact ? 108 : 132" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>

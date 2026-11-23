@@ -32,12 +32,12 @@
       />
       <LoadingState v-else-if="loading && issues.length === 0" :rows="5" label="正在加载异常列表" />
       <el-table v-else :data="issues" row-key="id" class="issues-table">
-        <el-table-column label="异常标题" min-width="260" fixed="left">
+        <el-table-column label="异常标题" :min-width="compact ? 180 : 260" :fixed="compact ? false : 'left'">
           <template #default="{ row }">
             <span class="truncate" :title="row.title">{{ row.title }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="150">
+        <el-table-column v-if="!compact" label="类型" width="150">
           <template #default="{ row }">
             <el-tag size="small" type="info" effect="plain">{{ TYPE_LABELS[row.type] ?? row.type }}</el-tag>
           </template>
@@ -60,7 +60,7 @@
             <span class="mono truncate" :title="row.url">{{ shortPath(row.url) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="AI 诊断" width="110">
+        <el-table-column v-if="!compact" label="AI 诊断" width="110">
           <template #default="{ row }">
             <el-tag
               size="small"
@@ -71,7 +71,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="88" fixed="right">
+        <el-table-column label="操作" :width="compact ? 80 : 88" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看</el-button>
           </template>
@@ -300,6 +300,14 @@ onMounted(async () => {
 
 .filter-type {
   width: 170px;
+}
+
+@media (max-width: 767px) {
+  /* 窄屏筛选控件各占一半宽度，与刷新按钮换行右对齐 */
+  .filter-severity,
+  .filter-type {
+    width: calc(50% - var(--uiai-space-1));
+  }
 }
 
 .issues-table :deep(.el-table__row) {

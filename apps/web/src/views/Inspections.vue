@@ -51,7 +51,7 @@
       />
       <LoadingState v-else-if="loading && inspections.length === 0" :rows="5" label="正在加载巡检记录" />
       <el-table v-else :data="inspections" row-key="id">
-        <el-table-column label="项目" min-width="180" fixed="left">
+        <el-table-column label="项目" :min-width="compact ? 150 : 180" :fixed="compact ? false : 'left'">
           <template #default="{ row }">
             <span class="truncate" :title="row.projectName ?? ''">{{ row.projectName ?? '-' }}</span>
           </template>
@@ -87,7 +87,7 @@
             <span class="muted">{{ formatShortTime(row.startedAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column label="操作" :width="compact ? 96 : 110" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">查看结果</el-button>
           </template>

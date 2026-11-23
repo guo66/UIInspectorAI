@@ -25,7 +25,7 @@ const PAGE_ROUTES = {
 };
 
 const NEEDS_INSPECTION_ID = new Set(['inspection-detail', 'report']);
-const SCENARIOS = new Set(['default', 'empty', 'loading', 'error', 'drawer', 'filtered-empty', 'issue-drawer']);
+const SCENARIOS = new Set(['default', 'empty', 'loading', 'error', 'drawer', 'filtered-empty', 'records-empty', 'issue-drawer']);
 
 const VIEWPORT_HEIGHT = { 390: 844, 768: 1024, 1440: 900 };
 
@@ -99,32 +99,75 @@ const EMPTY_OVERVIEW = {
 
 const okBody = (data) => JSON.stringify({ ok: true, data });
 const EMPTY_LIST = [];
+const SAMPLE_PROJECT = {
+  id: 'p-capture-1',
+  name: '演示项目',
+  baseUrl: 'http://127.0.0.1:1',
+  loginUrl: null,
+  loginType: 'none',
+  username: null,
+  routes: [{ name: '首页', path: '/' }],
+  aiEnabled: false,
+  hasPassword: false,
+  lastInspectionStatus: null,
+  lastInspectionAt: null,
+};
 
+// 接口路径锚定正则：不可用通配前缀匹配（形如 双星斜杠 api 斜杠 名称 加星号），
+// 否则 Vite 的 /src/api/x.ts 模块请求会被一并拦成 JSON，页面直接白屏（设计 §15）
+const API = {
+  stats: /\/api\/stats\/overview(\?|$)/,
+  projects: /\/api\/projects(\?|$)/,
+  inspections: /\/api\/inspections(\?|$)/,
+  issues: /\/api\/issues(\?|$)/,
+  health: /\/api\/health(\?|$)/,
+};
 /** 列表页数据端点：三态场景统一接管，保证三页空态/骨架/错误态可复现 */
-const LIST_ENDPOINTS = ['**/api/projects*', '**/api/inspections?*', '**/api/issues?*'];
+const LIST_ENDPOINTS = [API.projects, API.inspections, API.issues];
+/** 记录被拦截的 URL，运行后可核对“只拦 API、不拦 /src/api 模块” */
+const intercepted = [];
+const recordIntercept = (pattern, route) => {
+  intercepted.push(`${String(pattern)} -> ${route.request().url()}`);
+};
 const errBody = (code, message) => JSON.stringify({ ok: false, error: { code, message } });
 
 async function applyScenario(context, current) {
   if (current === 'default' || current === 'drawer') return;
+  // records-empty：项目存在但没有巡检记录，用于区分「尚未选择项目」与「还没有巡检记录」
+  if (current === 'records-empty') {
+    await context.route(API.projects, (route) => {
+      recordIntercept(API.projects, route);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: okBody([SAMPLE_PROJECT]) });
+    });
+    await context.route(API.inspections, (route) => {
+      recordIntercept(API.inspections, route);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_LIST) });
+    });
+    return;
+  }
   if (current === 'empty' || current === 'filtered-empty') {
-    await context.route('**/api/stats/overview*', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_OVERVIEW) }),
-    );
+    await context.route(API.stats, (route) => {
+      recordIntercept(API.stats, route);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_OVERVIEW) });
+    });
     for (const endpoint of LIST_ENDPOINTS) {
-      await context.route(endpoint, (route) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_LIST) }),
-      );
+      await context.route(endpoint, (route) => {
+        recordIntercept(endpoint, route);
+        return route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_LIST) });
+      });
     }
     return;
   }
   if (current === 'loading') {
     // 延迟统计与列表接口，保留页头与骨架屏，避免网络空闲提前结束
-    await context.route('**/api/stats/overview*', async (route) => {
+    await context.route(API.stats, async (route) => {
+      recordIntercept(API.stats, route);
       await new Promise((resolve) => setTimeout(resolve, 12000));
       await route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_OVERVIEW) });
     });
     for (const endpoint of LIST_ENDPOINTS) {
       await context.route(endpoint, async (route) => {
+        recordIntercept(endpoint, route);
         await new Promise((resolve) => setTimeout(resolve, 12000));
         await route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_LIST) });
       });
@@ -132,17 +175,20 @@ async function applyScenario(context, current) {
     return;
   }
   if (current === 'error') {
-    await context.route('**/api/stats/overview*', (route) =>
-      route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '统计接口暂时不可用') }),
-    );
+    await context.route(API.stats, (route) => {
+      recordIntercept(API.stats, route);
+      return route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '统计接口暂时不可用') });
+    });
     for (const endpoint of LIST_ENDPOINTS) {
-      await context.route(endpoint, (route) =>
-        route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '列表接口暂时不可用') }),
-      );
+      await context.route(endpoint, (route) => {
+        recordIntercept(endpoint, route);
+        return route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '列表接口暂时不可用') });
+      });
     }
-    await context.route('**/api/health*', (route) =>
-      route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '健康检查失败') }),
-    );
+    await context.route(API.health, (route) => {
+      recordIntercept(API.health, route);
+      return route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '健康检查失败') });
+    });
   }
 }
 
@@ -365,6 +411,11 @@ async function main() {
   }
   if (consoleErrors > 0 && scenario === 'error') {
     console.log(`[capture-ui] error 场景记录到 ${consoleErrors} 条请求失败日志，属预期注入`);
+  }
+  if (intercepted.length > 0) {
+    const unique = [...new Set(intercepted)];
+    console.log(`[capture-ui] 拦截记录（${unique.length} 条，应全部为 /api/ 接口，不含 /src/api/ 模块）：`);
+    for (const item of unique.slice(0, 20)) console.log(`  - ${item}`);
   }
   console.log(`[capture-ui] 完成：${results.length} 张截图写入 ${path.resolve(outDir)}`);
 }

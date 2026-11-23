@@ -53,9 +53,6 @@
 
   --uiai-chart-grid: #eaecf0;
 
-  /* 进度条轨道与骨架底色（中性轨） */
-  --uiai-track: #f0f2f5;
-  --uiai-scrollbar: #d0d5dd;
   /* 顶栏等需要叠加模糊的半透明表面 */
   --uiai-surface-translucent: rgba(255, 255, 255, 0.88);
   --uiai-focus-ring: 0 0 0 3px rgba(46, 74, 107, 0.18);
@@ -416,7 +413,7 @@ a:hover {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--uiai-scrollbar);
+  background: #d0d5dd;
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: content-box;
@@ -653,7 +650,7 @@ a:hover {
 
 /* 进度：8px 高、主色、全圆角 */
 .el-progress-bar__outer {
-  background: var(--uiai-track);
+  background: #f0f2f5;
   border-radius: var(--uiai-radius-round);
 }
 
@@ -744,7 +741,7 @@ a:hover {
 
 /* 骨架屏：中性灰阶，与 LoadingState 一致 */
 .el-skeleton {
-  --el-skeleton-color: var(--uiai-track);
+  --el-skeleton-color: #f0f2f5;
   --el-skeleton-to-color: #e4e7ec;
 }
 
@@ -861,7 +858,7 @@ a:hover {
   height: var(--uiai-space-1);
   overflow: hidden;
   border-radius: var(--uiai-radius-round);
-  background: var(--uiai-track);
+  background: var(--uiai-border-soft);
 }
 
 .pass-rate__fill {
@@ -954,4 +951,24 @@ a:hover {
 .el-dialog__body {
   max-height: 62vh;
   overflow-y: auto;
+}
+
+/* 窄屏工具条：计数独占一行、筛选与操作换行右对齐，避免计数被挤成竖排 */
+@media (max-width: 767px) {
+  .table-toolbar {
+    flex-wrap: wrap;
+    padding: var(--uiai-space-3) var(--uiai-space-4);
+  }
+
+  .table-toolbar__meta {
+    flex: 1 0 100%;
+    white-space: nowrap;
+  }
+
+  .table-toolbar__actions {
+    flex: 1 0 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 }
