@@ -31,7 +31,7 @@
         @retry="load"
       />
       <LoadingState v-else-if="loading && issues.length === 0" :rows="5" label="正在加载异常列表" />
-      <el-table v-else :data="issues" row-key="id" class="issues-table">
+      <el-table v-else :data="issues" row-key="id" class="issues-table" @row-click="openDetail">
         <el-table-column label="异常标题" :min-width="compact ? 180 : 260" :fixed="compact ? false : 'left'">
           <template #default="{ row }">
             <span class="truncate" :title="row.title">{{ row.title }}</span>
@@ -266,6 +266,8 @@ function clearFilter() {
 }
 
 async function openDetail(row: IssueDto) {
+  // 行点击与操作列「查看」可能各触发一次，同一条已打开时不重复请求
+  if (drawerVisible.value && detail.value?.id === row.id) return;
   await openDetailById(row.id);
 }
 

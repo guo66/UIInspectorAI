@@ -7,7 +7,7 @@
 //   ③ 列表页表格规范：表头 44px/13px、行 48px、工具条位于卡片首行且操作右对齐到内容边界；
 //   ④ 响应式：768 隐藏次要列、390 表格在容器内滚动且页面无横向滚动；
 //   ⑤ 三态：空态（含两种空态与清除筛选）、加载骨架、错误重试；
-//   ⑥ 弹窗两段结构、抽屉三段结构与宽度（720px，窄屏近全屏）；
+//   ⑥ 弹窗两段结构、抽屉三段结构与宽度（720px，窄屏近全屏），异常列表行点击可打开抽屉；
 //   ⑦ 标签口径：严重度与状态标签一律浅底深字，底色/文字/边框必须等于对应语义令牌，
 //      防止 effect="dark" 的实底反白回潮（req#3 第 8 条）；
 //   ⑧ 控件高度：实体按钮/输入/选择器 ≥40px，390 档 ≥44px。
@@ -550,8 +550,36 @@ console.log('\n[check-ui-rules] ⑥ 弹窗两段结构与抽屉三段结构');
   const listResponse = await fetch(`${root}/api/issues?limit=1`).then((res) => res.json()).catch(() => null);
   const issue = listResponse?.data?.[0];
   if (!issue) {
-    console.log('  skip  当前库无异常数据，跳过抽屉结构断言（需先执行一次巡检）');
+    console.log('  skip  当前库无异常数据，跳过抽屉结构与行点击断言（需先执行一次巡检）');
   } else {
+    // 行点击打开抽屉：设计 §6.5 与交付物 3 要求行本身可点开，不能只靠操作列按钮
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ]) {
+      let rowClick;
+      await withPage(width, height, async (page) => {
+        await goto(page, '/issues');
+        const row = page.locator('.issues-table .el-table__body .el-table__row').first();
+        if ((await row.count()) > 0) {
+          // 点标题单元格（而非操作列按钮），验证行级点击
+          await row.locator('td').first().click();
+        }
+        await page.waitForSelector('.el-drawer .drawer-section', { timeout: 6000 }).catch(() => {});
+        rowClick = await page.evaluate(() => {
+          const el = document.querySelector('.el-drawer');
+          return {
+            hasRow: document.querySelectorAll('.issues-table .el-table__body .el-table__row').length > 0,
+            opened: Boolean(el && el.getBoundingClientRect().width > 0),
+            width: el ? Math.round(el.getBoundingClientRect().width) : 0,
+            sections: document.querySelectorAll('.el-drawer .drawer-section').length,
+          };
+        });
+      });
+      check(rowClick.hasRow, `${width} 档异常列表有数据行可供点击`);
+      check(rowClick.opened, `${width} 档点击首行打开抽屉（实测抽屉宽度 ${rowClick.width}px）`);
+      check(rowClick.sections === 3, `${width} 档行点击打开的抽屉仍为三段（实测 ${rowClick.sections} 段）`);
+    }
     for (const [width, height, expected] of [
       [1440, 900, 720],
       [390, 844, 390],
