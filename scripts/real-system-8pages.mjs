@@ -17,7 +17,7 @@
 // 只读：巡检期间不配置交互步骤（steps 为空、submitEnabled=false），不做业务写操作。
 import fs from 'node:fs';
 import path from 'node:path';
-import { classifyFailure, loadRealSystemEnv } from './lib/real-system-env.mjs';
+import { classifyFailure, loadRealSystemEnv, repoRootDir } from './lib/real-system-env.mjs';
 
 /** 8 个只读页面：名称与 hash 路由一一对应（实际地址为 <REAL_BASE>/login#<route>） */
 const PAGES = [
@@ -43,6 +43,18 @@ function argValue(flag) {
 
 const pagesArg = (argValue('--pages') ?? 'all').trim();
 const outArg = argValue('--out');
+
+/** --out 必须落在仓库的 reports/ 下（证据不入 Git）；仓库根由脚本位置推导，不依赖 cwd */
+const outPath = (() => {
+  if (!outArg) return null;
+  const abs = path.resolve(outArg);
+  const reportsRoot = path.join(repoRootDir(), 'reports');
+  if (!abs.startsWith(reportsRoot + path.sep)) {
+    console.error(`✗ --out 必须位于 <仓库>/reports/ 下（证据不入 Git）：${outArg}`);
+    process.exit(2);
+  }
+  return abs;
+})();
 
 let env;
 try {
@@ -74,19 +86,24 @@ console.error(
 
 /* -------------------------------- 后端调用 -------------------------------- */
 async function req(method, url, body) {
-  const res = await fetch(backend + url, {
-    method,
-    headers: body ? { 'content-type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  let json = null;
   try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    /* 非 JSON 响应留空 */
+    const res = await fetch(backend + url, {
+      method,
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      /* 非 JSON 响应留空 */
+    }
+    return { status: res.status, json, text };
+  } catch (err) {
+    // 后端不可达时返回 status=0，由调用方按失败处理，避免抛栈
+    return { status: 0, json: null, text: mask(err?.message ?? 'fetch failed') };
   }
-  return { status: res.status, json, text };
 }
 
 const routes = selected.map((page) => ({ name: page.name, path: `${ROUTE_PREFIX}${page.route}` }));
@@ -215,16 +232,10 @@ const output = {
   pages: outputPages,
 };
 
-if (outArg) {
-  const abs = path.resolve(outArg);
-  const reportsRoot = path.resolve('reports');
-  if (!abs.startsWith(reportsRoot + path.sep)) {
-    console.error(`✗ --out 必须位于 reports/ 下（证据不入 Git）：${outArg}`);
-    process.exit(2);
-  }
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, JSON.stringify(output, null, 2), 'utf8');
-  console.error(`JSON 已写入 ${abs}`);
+if (outPath) {
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(output, null, 2), 'utf8');
+  console.error(`JSON 已写入 ${outPath}`);
 }
 
 const failedPages = outputPages.filter((page) => page.status !== 'success');

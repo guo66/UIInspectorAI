@@ -39,19 +39,24 @@ console.log(
 );
 
 async function req(method, url, body) {
-  const res = await fetch(BASE + url, {
-    method,
-    headers: body ? { 'content-type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  let json = null;
   try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    /* 非 JSON 响应留空 */
+    const res = await fetch(BASE + url, {
+      method,
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      /* 非 JSON 响应留空 */
+    }
+    return { status: res.status, json, text };
+  } catch (err) {
+    // 后端不可达时返回 status=0，由断言按失败处理，避免抛栈
+    return { status: 0, json: null, text: mask(err?.message ?? 'fetch failed') };
   }
-  return { status: res.status, json, text };
 }
 
 /* ------------------------------- 1. 建项目 ------------------------------- */

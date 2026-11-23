@@ -4,6 +4,12 @@
 // 约束：缺参即抛错（调用方以非零码退出）、不回退内置值、错误信息只提变量名不回显取值。
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** 仓库根目录：由本文件位置推导（scripts/lib → ../../），不依赖当前工作目录 */
+export function repoRootDir() {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+}
 
 /** 登录判据模板（常量）：真实系统为两步登录——账号密码 → 选择机构 → 确认 */
 export const LOGIN_TEMPLATE = {
@@ -65,7 +71,8 @@ export function loadRealSystemEnv(env = process.env) {
   let credentialSource = '';
   if (ref) {
     const abs = path.resolve(ref);
-    const repoRoot = path.resolve(process.cwd());
+    // 用脚本位置推导仓库根，避免从子目录运行时被仓内文件绕过
+    const repoRoot = repoRootDir();
     if (abs === repoRoot || abs.startsWith(repoRoot + path.sep)) {
       throw new Error('REAL_USER_REF 必须指向仓库之外的文件（避免凭据进入版本库）');
     }
@@ -103,7 +110,7 @@ export function loadRealSystemEnv(env = process.env) {
     successSelector: trim(env.REAL_SUCCESS_SELECTOR) || LOGIN_TEMPLATE.successSelector,
   };
 
-  /** 日志掩码：替换真实主机与凭据值 */
+  /** 日志掩码：替换真实主机与凭据值（过短的取值不替换，避免把普通字母当成凭据误伤文本） */
   const mask = (text) => {
     let out = String(text ?? '');
     try {
@@ -112,8 +119,8 @@ export function loadRealSystemEnv(env = process.env) {
     } catch {
       /* base 已校验，忽略 */
     }
-    if (user) out = out.split(user).join('<user>');
-    if (pass) out = out.split(pass).join('***');
+    if (user.length >= 4) out = out.split(user).join('<user>');
+    if (pass.length >= 4) out = out.split(pass).join('***');
     return out;
   };
 
