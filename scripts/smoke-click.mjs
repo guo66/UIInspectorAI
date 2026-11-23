@@ -267,7 +267,27 @@ try {
     clickIssues(dangerRun.issues).length === 1 && dangerLog.some((entry) => entry.selector === '#btn-dead' && entry.outcome === 'no-response'),
     dangerLog.map((e) => `${e.selector}:${e.reason ?? e.outcome}`));
 
-  /* ------------------- 7. 路由删除后的存量步骤 route_unmatched ------------------- */
+  /* -------- 7. expect 指定信号语义（P1 visibleFeedback / P2 routeChanged 优先） -------- */
+  const expectProject = await createProject('T5-expect语义', [
+    clickStep('#btn-save', '保存', ROUTE, { expect: 'visible' }),
+    clickStep('#btn-route', '前往设置', ROUTE, { expect: 'dom' }),
+    clickStep('#btn-dead', '立即处理'),
+  ]);
+  createdProjectIds.push(expectProject.project.id);
+  const expectRun = await runInspection(expectProject.project.id);
+  const expectLog = pickLog(expectRun.logs, '交互响应检测');
+  const saveEntry = expectLog.find((entry) => entry.selector === '#btn-save');
+  const routeEntry = expectLog.find((entry) => entry.selector === '#btn-route');
+  const deadAfterRoute = expectLog.find((entry) => entry.selector === '#btn-dead');
+  check('#btn-save + expect=visible → responded 且 visibleFeedback=true（textContent 写入 role=status）',
+    saveEntry?.outcome === 'responded' && saveEntry?.signals?.visibleFeedback === true, saveEntry);
+  check('#btn-route + expect=dom → responded（routeChanged=true）且后续步骤 previous_step_navigated',
+    routeEntry?.outcome === 'responded'
+      && routeEntry?.signals?.routeChanged === true
+      && deadAfterRoute?.reason === 'previous_step_navigated',
+    { routeEntry, deadAfterRoute });
+
+  /* ------------------- 8. 路由删除后的存量步骤 route_unmatched ------------------- */
   const unmatched = await createProject(
     'T5-路由删除',
     [clickStep('#btn-save', '保存'), clickStep('#btn-save', '订单页保存', '/orders'), clickStep('#btn-dead', '立即处理')],

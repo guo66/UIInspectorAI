@@ -109,17 +109,53 @@ const PROBE_SCRIPT = (selector: string): string => `(() => {
       // 过滤点击元素自身及 3 层内祖先的样式/激活态变化（点击波纹、hover、focus 等）
       return nearTarget(m.target);
     };
-    var markFeedback = function (node) {
-      if (!node || node.nodeType !== 1) return false;
-      var tag = node.getAttribute ? (node.getAttribute('role') || '') : '';
-      var live = tag === 'alert' || tag === 'status' || (node.hasAttribute && node.hasAttribute('aria-live'));
-      if (live) return true;
-      var box = node.getBoundingClientRect();
-      if (box.width > 0 && box.height > 0) {
-        var st = window.getComputedStyle(node);
-        return st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) > 0.01;
+    /**
+     * live 区判定：节点自身或 ≤4 层祖先带 role=alert/status 或 aria-live。
+     * 用于把 role=status 容器的 textContent 写入识别为可见反馈（设计 §4 裁定 e286f17）。
+     */
+    var isLiveRegion = function (node) {
+      var cur = node;
+      var depth = 0;
+      while (cur && depth <= 4) {
+        if (cur.getAttribute) {
+          var role = cur.getAttribute('role');
+          if (role === 'alert' || role === 'status') return true;
+          if (cur.hasAttribute && cur.hasAttribute('aria-live')) return true;
+        }
+        cur = cur.parentElement;
+        depth += 1;
       }
       return false;
+    };
+    var isVisibleElement = function (el) {
+      if (!el || !el.getBoundingClientRect) return false;
+      var box = el.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) return false;
+      var st = window.getComputedStyle(el);
+      return st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) > 0.01;
+    };
+    /**
+     * 新增节点（元素新增 / textContent 写入新增文本节点）是否构成可见反馈：
+     * live 区、点击目标附近、或新增可见元素。
+     */
+    var feedbackFromAdded = function (node) {
+      if (!node) return false;
+      var target = node.nodeType === 3 ? node.parentElement : node.nodeType === 1 ? node : null;
+      if (!target) return false;
+      // ①②③ 均要求可见：live 区与 nearTarget 也要按父元素判可见性（设计 §4 裁定 9013ec7）
+      if (!isVisibleElement(target)) return false;
+      if (isLiveRegion(target)) return true; // ① live 区文本变化
+      if (nearTarget(target)) return true; // ② 点击目标附近
+      // ③ 新增可见元素（文本节点无盒子，不计）；避免时钟/轮播等既有区域文本替换造成假响应
+      return node.nodeType === 1;
+    };
+    /**
+     * characterData：只认 live 区或点击目标附近的文本变化（不要求父元素可见即计入），
+     * 避免页面角落普通文本刷新把“点死按钮”误判为 responded。
+     */
+    var feedbackFromTextChange = function (parent) {
+      if (!parent || !isVisibleElement(parent)) return false;
+      return isLiveRegion(parent) || nearTarget(parent);
     };
     var observer = new MutationObserver(function (list) {
       for (var i = 0; i < list.length; i += 1) {
@@ -129,10 +165,10 @@ const PROBE_SCRIPT = (selector: string): string => `(() => {
         state.mutations += 1;
         var added = m.addedNodes ? Array.prototype.slice.call(m.addedNodes) : [];
         for (var j = 0; j < added.length; j += 1) {
-          if (markFeedback(added[j])) state.visibleFeedback = true;
+          if (feedbackFromAdded(added[j])) state.visibleFeedback = true;
         }
-        if (m.type === 'characterData' && nearTarget(m.target.parentElement)) {
-          if (markFeedback(m.target.parentElement)) state.visibleFeedback = true;
+        if (m.type === 'characterData' && feedbackFromTextChange(m.target.parentElement)) {
+          state.visibleFeedback = true;
         }
       }
     });
@@ -142,16 +178,19 @@ const PROBE_SCRIPT = (selector: string): string => `(() => {
 
     var startHref = location.href;
     var historyHits = 0;
+    var historyWrappers = [];
     ['pushState', 'replaceState'].forEach(function (name) {
       var original = history[name];
       if (typeof original !== 'function') return;
-      history[name] = function () {
+      var wrapper = function () {
         try {
           return original.apply(this, arguments);
         } finally {
           historyHits += 1;
         }
       };
+      history[name] = wrapper;
+      historyWrappers.push({ name: name, wrapper: wrapper, original: original });
     });
     var onRouteEvent = function () { historyHits += 1; };
     window.addEventListener('hashchange', onRouteEvent);
@@ -170,6 +209,12 @@ const PROBE_SCRIPT = (selector: string): string => `(() => {
         try { observer.disconnect(); } catch (e) { /* 页面已卸载 */ }
         window.removeEventListener('hashchange', onRouteEvent);
         window.removeEventListener('popstate', onRouteEvent);
+        // 还原 history 包装，避免同页多步嵌套累积（设计 §4 裁定 9013ec7）
+        for (var w = historyWrappers.length - 1; w >= 0; w -= 1) {
+          var rec = historyWrappers[w];
+          if (history[rec.name] === rec.wrapper) history[rec.name] = rec.original;
+        }
+        historyWrappers.length = 0;
       }
     };
 
@@ -207,7 +252,12 @@ function skipped(
   return { ...entryOf(step, stepIndex), outcome: reason === 'dangerous_selector' ? 'refused' : 'skipped', reason, ...extra };
 }
 
-function anyExpected(signals: InteractionSignals, expect: InteractionStep['expect']): boolean {
+/**
+ * 是否构成响应：路由变化优先于 expect 类型（设计 §4 裁定 e286f17）——
+ * 跳转本身就是最明确的响应，任何 expect 下都判 responded；未跳转时按 expect 选择信号。
+ */
+export function expected(signals: InteractionSignals, expect: InteractionStep['expect']): boolean {
+  if (signals.routeChanged) return true;
   switch (expect ?? 'any') {
     case 'network':
       return signals.networkSent;
@@ -378,7 +428,7 @@ export async function runInteractionSteps(input: RunInteractionInput): Promise<R
     // 100ms 轮询：命中期望信号或超时即结束，不跑满超时
     let signals = await readSignals(page, urlBefore, requestsBefore, getRequestCount);
     const deadline = startedAt + timeoutMs;
-    while (!signals.routeChanged && !anyExpected(signals, step.expect) && Date.now() < deadline) {
+    while (!expected(signals, step.expect) && Date.now() < deadline) {
       await sleep(Math.max(0, Math.min(POLL_INTERVAL_MS, deadline - Date.now())));
       signals = await readSignals(page, urlBefore, requestsBefore, getRequestCount);
     }
@@ -387,7 +437,7 @@ export async function runInteractionSteps(input: RunInteractionInput): Promise<R
 
     log.push({
       ...entryOf(step, index),
-      outcome: anyExpected(signals, step.expect) ? 'responded' : 'no-response',
+      outcome: expected(signals, step.expect) ? 'responded' : 'no-response',
       signals,
       durationMs,
       bbox,
