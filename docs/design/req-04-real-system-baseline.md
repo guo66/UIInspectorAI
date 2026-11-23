@@ -19,13 +19,13 @@
 
 | # | 事实 | 证据（2026-11-23 实测） |
 | --- | --- | --- |
-| F1 | 原环境服务可达，但**登录流程阻塞** | `curl http://192.168.2.81:8000/` → 200，0.14s；`/login` → 200，0.065s。登录卡在「选机构」步骤（无可选机构值），单页复跑无法完成 → 已由用户 2026-11-23 13:23 给出新内网测试环境，处置见附录 B |
+| F1 | 原环境服务可达，但**登录流程阻塞** | `curl http://<内网主机>:8000/` → 200，0.14s；`/login` → 200，0.065s。登录卡在「选机构」步骤（无可选机构值），单页复跑无法完成 → 已由用户 2026-11-23 13:23 给出新内网测试环境，处置见附录 B |
 | F2 | 8 页路由均为 hash 路由，实际地址 `/login#<path>` | 前端路由清单由 `umi.js` 静态解析，82 条，`reports/research/2026-11-23-real-system-routes.md` |
 | F3 | **8 页项目已存在且已配齐**，无需新建 | 平台库 `data/inspector.db` 项目 `dd5a67d8-653e-43b6-a9d4-9291b13de7a4`（2026-11-11 创建），`routes` 字段含全部 8 页；`data-eval/inspector.db` 同记录 |
 | F4 | 现有巡检从未跑满 8 页 | 该项目 2 次巡检 `total_pages=1`（均为「工作台」，success / 0 异常），8 页全量属首次执行 |
 | F5 | 项目凭据在平台侧为密文存储 | `projects.password_enc` 长度 57，格式 `v1.<iv>.<tag>.<cipher>`，AES-256-GCM，密钥取 `CONFIG_SECRET`（`apps/server/src/lib/crypto.ts`） |
 | F6 | 后端已具备本次所需采集能力 | `apps/server/src/modules/inspector/runner.ts` 逐页落 `httpStatus`/`loadMs`/`screenshot`/`consoleLog`/`networkLog`/`domSummary`，失败页不停任务 |
-| F7 | 白名单已放行真实系统 | `GET 127.0.0.1:18001/api/health` → `allowedHosts=["127.0.0.1","localhost","192.168.2.81"]`，`browser={msedge,headless:true}`，`ai.provider=deepseek` 且已配置 Key |
+| F7 | 白名单已放行真实系统 | `GET 127.0.0.1:18001/api/health` → `allowedHosts=["127.0.0.1","localhost","<内网主机>"]`，`browser={msedge,headless:true}`，`ai.provider=deepseek` 且已配置 Key |
 | F8 | 该项目默认不执行任何点击步骤 | `interaction_config=null`，仓储层对未配置项目返回 `{version:1,submitEnabled:false,steps:[]}`（req#1 T2 证据），`api_expectations=null` → 交互与接口断言规则空转 |
 | F9 | 项目视觉比对无基线，自动跳过 | `visual_config=null`、无 `visual-baselines/<projectId>/` 记录 → 视觉环节降级 `skipped`，不影响页面结果 |
 | F10 | 文本脱敏能力已存在 | `apps/server/src/lib/redact.ts` 覆盖 `password/token/secret/authorization` 与 URL 查询参数 |
@@ -211,7 +211,7 @@ R1/R2 由同一执行者承接（凭据、环境与预检结论不交接）。de
 
 > 本节在附录 A 之后追加，编号独立于正文；正文 §2 F1 与 §3 A1 引用本节。
 
-原环境 `http://192.168.2.81:8000` 的登录卡在「选机构」步骤（无可选机构值），单页复跑无法完成。用户 2026-11-23 13:23 给出新测试环境：
+原环境 `http://<内网主机>:8000` 的登录卡在「选机构」步骤（无可选机构值），单页复跑无法完成。用户 2026-11-23 13:23 给出新测试环境：
 
 | 项 | 说明 | 注入方式 |
 | --- | --- | --- |
@@ -223,7 +223,7 @@ R1/R2 由同一执行者承接（凭据、环境与预检结论不交接）。de
 
 连带三项（缺一即白跑一轮）：
 
-1. **ALLOWED_HOSTS**：现白名单为 `127.0.0.1`、`localhost`、`192.168.2.81`（§2 F7），不含新主机名，巡检会被后端拒绝。须通过 `.env` 追加新主机名（环境注入，不改代码默认值），并在 `docs/guides/real-system-inspection.md` 与 `scripts/TEST_INDEX.md` 的前置条件中写明。
+1. **ALLOWED_HOSTS**：现白名单为 `127.0.0.1`、`localhost`、`<内网主机>`（§2 F7），不含新主机名，巡检会被后端拒绝。须通过 `.env` 追加新主机名（环境注入，不改代码默认值），并在 `docs/guides/real-system-inspection.md` 与 `scripts/TEST_INDEX.md` 的前置条件中写明。
 2. **HTTPS 8443**：若为自签证书，须明确处理方式（Playwright `ignoreHTTPSErrors: true`，或 `NODE_EXTRA_CA_CERTS` 指向内部 CA）。证书错误不得被当作「页面不可达」；导航失败须区分三类原因：证书/握手错误、连接不可达、登录判据未满足。
 3. **项目 baseUrl 切换**：项目 `dd5a67d8-…` 已配齐 8 页 routes（§2 F3），本次只切换 baseUrl 与机构配置，不重建 routes。
 
