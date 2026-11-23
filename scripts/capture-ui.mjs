@@ -133,7 +133,10 @@ async function measure(page, width) {
   return page.evaluate((viewportWidth) => {
     const de = document.documentElement;
     const h1s = [...document.querySelectorAll('h1')];
+    const titleEl = h1s[0] ?? document.querySelector('.page-title');
     const style = h1s[0] ? getComputedStyle(h1s[0]) : null;
+    const breadcrumb = document.querySelector('.breadcrumb, [aria-label="面包屑"]');
+    const visible = (el) => el.getClientRects().length > 0;
     const sidebar = document.querySelector('[data-testid="sidebar"], .sidebar');
     const topbar = document.querySelector('[data-testid="topbar"], .topbar');
     const menuButton = document.querySelector('[data-testid="menu-button"]');
@@ -141,6 +144,16 @@ async function measure(page, width) {
     const body = document.body;
     return {
       viewportWidth,
+      pageTitleText: titleEl?.textContent?.trim() ?? '',
+      breadcrumbText: breadcrumb ? breadcrumb.textContent.replace(/\s+/g, ' ').trim() : '',
+      // 迷你趋势柱与卡内装饰图标：验收要求数量为 0
+      kpiDecoCount: document.querySelectorAll('.kpi-spark, .spark-bar, .kpi-icon').length,
+      buttonHeights: [...document.querySelectorAll('.el-button')]
+        .filter((el) => visible(el) && !el.classList.contains('is-link') && !el.classList.contains('is-text'))
+        .map((el) => Math.round(el.getBoundingClientRect().height)),
+      inputHeights: [...document.querySelectorAll('.el-input__wrapper, .el-select__wrapper')]
+        .filter((el) => visible(el))
+        .map((el) => Math.round(el.getBoundingClientRect().height)),
       docScrollWidth: de.scrollWidth,
       docClientWidth: de.clientWidth,
       pageHorizontalOverflow: de.scrollWidth > de.clientWidth + 1,

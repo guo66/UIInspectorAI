@@ -622,6 +622,16 @@ a:hover {
     width: 100% !important;
     border-radius: 0;
   }
+  /* 窄屏触控目标 ≥44px：实体按钮与输入控件放大，文字链接按钮保持文字基线 */
+  .el-button:not(.is-link):not(.is-text):not(.el-button--small) {
+    min-height: 44px;
+  }
+
+  .el-input__wrapper,
+  .el-select__wrapper {
+    min-height: 44px;
+  }
+
 }
 
 .el-descriptions__label.el-descriptions__cell.is-bordered-label {

@@ -177,21 +177,19 @@ interface Crumb {
 const breadcrumbs = computed<Crumb[]>(() => {
   const name = route.name as string | undefined;
   switch (name) {
-    case 'projects':
-      return [{ label: '项目管理' }];
-    case 'inspections':
-      return [{ label: '巡检任务' }];
+    // 详情页只显示上级模块，当前页名由内容区 h1 承担（需求验收 2 / 范围 11①）
     case 'inspection-detail':
-      return [{ label: '巡检任务', to: '/inspections' }, { label: '巡检结果' }];
-    case 'issues':
-      return [{ label: '异常列表' }];
-    case 'reports':
-      return [{ label: '巡检报告' }];
+      return [{ label: '巡检任务', to: '/inspections' }];
+    // 报告详情上方为报告列表；列表页标题同为「巡检报告」，故面包屑用列表语义避免与详情标题重名
     case 'report':
-      return [{ label: '巡检报告', to: '/reports' }, { label: '报告详情' }];
+      return [{ label: '报告列表', to: '/reports' }];
+    case 'projects':
+    case 'inspections':
+    case 'issues':
+    case 'reports':
     case 'overview':
     default:
-      // 概览是根页：顶栏不重复页面标题，只显示产品名
+      // 根页与列表页：只显示产品名，不重复当前页标题
       return [{ label: 'UI Inspector AI' }];
   }
 });

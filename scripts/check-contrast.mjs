@@ -83,6 +83,9 @@ const cases = [
   ['--uiai-border-control', '--uiai-surface', '输入与选择控件边界 / 卡片底色', 3],
   ['--uiai-border', '--uiai-surface', '卡片边界 / 卡片底色', null],
   ['--uiai-border', '--uiai-bg', '卡片边界 / 页面底色', null],
+  ['--uiai-chart-high', '--uiai-surface', '图表高危扇区 / 卡片底色（配图例文字与计数）', null],
+  ['--uiai-chart-medium', '--uiai-surface', '图表中危扇区 / 卡片底色（配图例文字与计数）', null],
+  ['--uiai-chart-low', '--uiai-surface', '图表低危扇区 / 卡片底色（配图例文字与计数）', null],
   ['--uiai-text-disabled', '--uiai-surface', '禁用文字（仅禁用态）', null],
 ];
 

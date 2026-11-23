@@ -25,6 +25,7 @@
 | 概览 KPI 派生逻辑断言（req#2） | `scripts/check-kpi.mjs` | `node scripts/check-kpi.mjs` | 无需服务；Node >= 22.6（直接加载 `apps/web/src/utils/kpi.ts`，依赖内置类型擦除）；覆盖本地日期分组、前 7 日周期边界、环比与占比空值 |
 | 令牌对比度实测（req#2） | `scripts/check-contrast.mjs` | `node scripts/check-contrast.mjs [--css <styles.css>]` | 无需服务；从 `apps/web/src/styles.css` 的 `:root` 解析令牌并按 WCAG 2.1 计算；正文/辅助文字阈值 4.5:1、控件边界 3:1，未达标退出码为 1 |
 
+| 壳层与控件规则校验（req#2） | `scripts/check-ui-rules.mjs` | `node scripts/check-ui-rules.mjs --base-url http://<前端> --inspection-id <巡检ID>` | 前端与后端已启动；`--base-url`/`UI_BASE` 与 `--inspection-id`/`UI_INSPECTION_ID` 必填。断言：七条路由的面包屑不重复当前页标题且详情页保留上级；概览 1440/768/390 档 KPI 卡内迷你趋势柱与装饰图标数量为 0、无页面级横向滚动、零 console error；实体按钮与输入 40px（390 档 44px）。任一项不达标退出码为 1 |
 新增、修改、执行测试前先读本索引及 [用例说明模板](TEST_CASE.md)。必要的可复用脚本存入 scripts；新增或调整脚本同步用途、命令、环境、前置条件与覆盖风险。缺陷修复补对应回归验证，测试规模与变更风险匹配。
 
 本索引随源码纳入 Git，维护可复用用例的执行方法。实际执行的提交 ID、环境、命令、结果和证据记录到项目主目录 reports/tests/，并在报告索引及任务记录交付；分别标记通过、失败、受阻、未验证。项目主目录使用引擎注入的绝对路径。
