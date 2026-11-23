@@ -256,3 +256,16 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
 4. **受限验收边界**（环境不可用时）：验收 1/2/3/5/6/7 可判（任务文本共 8 条验收，无 9/10）；**4（工作台单页 9/9）与 8（`ALLOWED_HOSTS` 三步回读）不得豁免为通过**，记「未验证（`REAL_*` 未注入、后端白名单未加载）」，环境就绪后补跑再判。
 5. 若项目负责人另行决定以受限证据关闭 #17，须在验收节点写明豁免范围、理由与补跑条件；本条为默认口径，不替代该决定。
 6. **2026-11-23 13:59 项目负责人授权受限关闭**（消息 id=335，立即生效）：按受限范围关闭 #17，验收项 4 挂 B2，#18 由项目负责人 15:20 放行。本条取代第 4 条的默认口径；豁免范围、理由与补跑条件仍须写入验收节点与 `reports/tests/req-4-real-system-r1/ACCEPTANCE-HOLD.md`，关闭结论不得写成「真实 8 页已通过」。
+
+### B.3 R2 派发与放行口径定稿（2026-11-23 14:34，架构师；取代 §B.2 第 6 条的 15:20 门禁）
+
+1. **放行结论**：项目负责人 2026-11-23 14:29:10（消息 id=405）起 #18 已放行，**不等 `.env` 注入、不设 15:20 门禁**；`REAL_*` 缺失不构成 hold 理由。§B.2 第 6 条末句「#18 由项目负责人 15:20 放行」作废；该条关于 #17 的受限关闭授权与豁免写法对已关闭的 #17 仍成立（执行记录见节点 #72）。
+2. **入口改为平台 API，不用脚本**：`scripts/lib/real-system-env.mjs` 在缺少 `SMOKE_BASE`/`REAL_BASE`/凭据三件套时 `exit=2`，`scripts/smoke-real-system.mjs` 与 `scripts/real-system-8pages.mjs` 同此约束，本轮不使用。改由已认证后端发起并轮询：`POST /api/projects/<项目ID>/inspections`（`apps/server/src/routes/inspections.ts:23`）→ `GET /api/inspections/<id>/progress`（同文件 `:47`）→ `GET /api/inspections/<id>`（`:41`）与 `GET /api/inspections/<id>/report`（`apps/server/src/routes/reports.ts:9`），问题清单 `GET /api/issues?inspectionId=<id>`（`routes/issues.ts:10`）。
+3. **凭据来源与解密前提**：服务端按库内加密凭据登录（`apps/server/src/modules/inspector/runner.ts:71` → `getProjectCredential`，`apps/server/src/repositories/projects.ts:148`）。隔离实例必须与写库进程共用同一 `CONFIG_SECRET`（`apps/server/src/config.ts:29`，`.env` 已含该键）；**禁止另设 `CONFIG_SECRET` 或加 `--env-file` 覆盖**，否则解密失败会被误记为「登录失败/系统不可达」。
+4. **隔离资源**：`PORT=18011`；`DATA_DIR`/`STORAGE_DIR` 用绝对路径指到工作区 `test-data/req4-eval-r2/{data,storage}`（`config.ts:72-74` 按仓根解析相对路径，绝对路径不受影响）。库文件用 SQLite 在线备份而非直接复制（共享库带约 4MB WAL，直接 `cp inspector.db` 会丢库内凭据）：`sqlite3 data/inspector.db ".backup '<绝对路径>/data/inspector.db'"`。**禁止在仓内建 `data-eval/`、`storage-eval/`**：`.gitignore` 仅覆盖 `data/`、`storage/`，两目录 `git check-ignore` 返回 1（未忽略），会留下含加密凭据的库与真实页面截图。
+5. **外发控制**：隔离实例 `AI_ENABLED=false`（`config.ts:31`），项目 `aiEnabled` 保持 false（PUT 省略该字段）。
+6. **项目配置改法**：`PUT /api/projects/<项目ID>` 只提交 `baseUrl`、`loginUrl`、`loginConfig`（含 `postLoginClicks`），**省略 `password`** —— `repositories/projects.ts:230` 仅在 truthy 时写 `password_enc`，传占位符会把库内真凭据覆盖成无效值；`username`、`routes`、`aiEnabled` 一并省略以保持不变，8 页清单不重建。先 `GET /api/projects/<项目ID>` 读取现配置再合并 `loginConfig`，避免整对象替换丢字段。
+7. **白名单回读**：隔离实例启动后 `GET /api/health` 的 `allowedHosts`（`apps/server/src/app.ts:94`）必须含 `<真实内网主机>`；不含则判前置未完成，停止并在节点写明，不得绕过白名单、不得改代码默认值。
+8. **报告口径**：本轮不得写「#17 验收 4 已补跑脚本」（脚本入口在本环境跑不起来）。等效证据写「8 页 run 中《工作台》页 success + 截图/规则命中，经平台 API 入口执行」；验收 8 的等效证据为第 7 条的 `allowedHosts` 回读（隔离实例）。先回读 `/api/health` 再判，回读结果（脱敏后）入节点 meta。
+9. **收尾**：停隔离实例、删 `test-data/req4-eval-r2` 与仓内 `data-eval/`（若已被误建）、`git status` 核验无新增未跟踪目录、不写共享库 `data/`、不重启 18001 实例。
+10. **脱敏**：brief、节点与报告一律写 `<真实内网主机>`、`<只读账号>`、`<机构>`；`ALLOWED_HOSTS` 示例只写占位符，不写主机名与端口原值。
