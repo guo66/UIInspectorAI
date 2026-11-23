@@ -149,6 +149,7 @@ req#3 承接方案：[UI 承接设计](../design/req-03-ui-continuation.md)。�
 - 解除联接必须用 `cmd //c rmdir <junction>` 逐个删除，或先解除联接再 `git worktree remove --force`。
 - 禁止对含联接的目录执行 `rm -rf` 或其他递归删除：删除操作会跟随联接进入目标目录，清空主工作区依赖。
 - 删除后先核对主目录依赖完整性（如 `ls node_modules/vue/package.json`、`ls apps/server/node_modules/better-sqlite3/package.json`），再继续验证；缺失时用 `npm install --ignore-scripts` 恢复，并用内存库建表/插入/查询自检原生绑定。依赖恢复后必须复跑 `npm run typecheck`、`npm run build`、`npm run test` 全量回归，内存库自检不计为回归。
+- worktree 的创建与清理命令一律使用 `C:/`、`F:/` 原生正斜杠路径；MSYS 风格路径（如 `/f/...`）传给原生 git 会被拼成 `F:\f\...`，产生带重复前缀的空壳检出。删除前先用 `git status` 确认该检出干净；只剩空目录链时用 `rmdir -p` 逐层删除，删完执行 `git worktree prune`，再用 `git worktree list` 确认只剩预期条目。误落目录不得按仓库删除：目录改名或残留 `.git` 都可能使其被识别为独立仓库。
 
 ## codegraph 配置
 建议用户启用代码索引和工程知识图谱，供符号定位、调用关系与变更影响分析使用。安装与启用由用户选择，命令按实际工具版本核对后填写。
