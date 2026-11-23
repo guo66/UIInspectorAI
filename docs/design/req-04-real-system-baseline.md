@@ -295,3 +295,11 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
    a–d 属新增交付范围，须另建需求后拆任务（req#4 已拆解完成，不可追加任务）。
 6. **AI 演示口径**：当前 `.env` 的 `AI_PROVIDER=deepseek` 密钥无效（401），靶站开启 AI 同样会失败；答辩若需 AI 根因，须先修复密钥或显式切 `AI_PROVIDER=mock`，且 **mock 产物为模板文本，报告与答辩材料须标注「mock 生成、非模型输出」**，不得作为 AI 能力证据。共享库现存 14 条 `ai_status=done` 均为历史数据（11-11 `deepseek-flash` 7 条、11-23 10:07 `mock` 7 条），不含真实系统内容；共享库 `data/inspector.db` 未被 14:38 那轮写入（最近巡检为 10:07）。
 7. **run-1/2/3 定性补充**：三轮均在 AI 开启态执行，报告不得只标注 run-1 为「AI 开启态」而默认 run-2/run-3 合规；R2 正式轮的合规性以隔离实例 `ai.enabled=false`、项目 `aiEnabled=false` 与 `allowedHosts` 三项回读为据（§B.3-5、§B.3-7）。
+
+### B.6 run-2 前置：报告事实对齐与回读项（2026-11-23 14:5x，架构师）
+
+1. **报告事实矛盾（run-2 前必改）**：`REPORT.md` §1 的隔离实例启动命令写有 `AI_ENABLED=false`，但同目录 `evidence/run-1.raw.json` 记 `aiEnabled=true`、§7 记 12 次 `chat/completions` 全部 401、`run-1/2/3.json` 的异常均为 `aiStatus=failed`。按代码 `AI_ENABLED=false` 会使 `isAiUsable()` 为假（`apps/server/src/modules/ai/diagnose.ts:25`），巡检侧还要求 `inspection.aiEnabled` 为真才发起诊断（`apps/server/src/modules/inspector/runner.ts:260`），三者不可能同时成立——三轮实为 AI 开启态。§1 不得保留该 flag 表述，§2/§7 定性按 §B.5-7 改为「三轮均为 AI 开启态、均不合 run-2 口径」。
+2. **run-2 回读四项（缺一即不合规）**：`GET /api/health` → `ai.enabled=false` 且 `allowedHosts` 含 `<真实内网主机>`；`GET /api/projects/dd5a67d8-…` → `aiEnabled=false`；`GET /api/inspections/<run-2 id>` → `aiEnabled=false`。四项取值与回读时间戳写入节点 meta。
+3. **run-2 与 run-1 的可比性**：同账号、同 8 页清单、同一时间窗口径；run-2 不复用 run-1/2/3 的耗时、截图与 DOM 指标；报告并列 run-1 与 run-2 并单列差异。
+4. **落盘与交接边界**：话题执行无 `task_log` 权限；报告与证据可先落共享报告目录，run-2 的取证与节点写入须在 work 进程完成，节点按绝对路径交接被测提交、回读值与异常清单。
+5. **#19（R3）数据引用限制**：run-2 正式轮产出前，R3 不得以 run-1/2/3 数据作提效基线；口径固定写「6 页可读、8 页均带机构错误弹窗、无业务数据」。
