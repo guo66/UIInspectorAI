@@ -80,10 +80,9 @@ const LIVE_TEXT_SCRIPT = `(() => {
   var nodes = document.querySelectorAll('[role="status"],[role="alert"],[aria-live]');
   for (var i = 0; i < nodes.length && texts.length < 5; i += 1) {
     var el = nodes[i];
-    var role = el.getAttribute('role');
     var live = el.getAttribute('aria-live');
-    // aria-live="off" 表示不播报，不作为反馈区域（审查 P2）
-    if (live && live.toLowerCase() === 'off' && role !== 'alert' && role !== 'status') continue;
+    // aria-live="off" 表示不播报：无论 role 为何都不作为反馈区（设计 §9-8-10）
+    if (live && live.toLowerCase() === 'off') continue;
     if (!el.getBoundingClientRect) continue;
     var box = el.getBoundingClientRect();
     var style = window.getComputedStyle(el);
