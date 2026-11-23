@@ -95,8 +95,8 @@
 > **验收端点双轨（2026-11-23 定稿，验收与合并引用以此为准）**
 > - 阶段 A 初版 = `0f21d32`：`#94`/`#95` 仅作记录，不作验收依据。
 > - 阶段 A 收口 = `b5b78de`：`#97` 复审 `pass_restricted`、`#98` 验收；阶段 A 的代码与文档以该提交为终点。
-> - `b5b78de` 之后三笔 `20783ea`（单路由缺页按失败记）、`4ba468d`（`readAiEnv` 重试）、`e4bc068`（缺页取值守卫）**均为阶段 B 在制、未审**，不得作为 `#7` 验收或合并依据；阶段 B 终验前对最终 HEAD 做一次限定复审。
-> - 抖动频次以 A7.3 第 6 条为准（6 次调用 4×40/40 + 38/40 + 39/40，2/6 次断言失败、非崩溃、无效轮 0、`exit 3` 共 0）；**不得与 `157/157×3` 合并表述**。
+> - `b5b78de` 之后四笔 `20783ea`（单路由缺页按失败记）、`4ba468d`（`readAiEnv` 重试）、`e4bc068`（缺页取值守卫）、`8d53025`（探针 `detail` + 签名文案诚实化）**均为阶段 B 在制、未审**，不得作为 `#7` 验收或合并依据；阶段 B 终验前对最终 HEAD 做一次限定复审。
+> - 抖动频次以 A7.3 第 6 条为准（6 次调用 4×40/40 + 38/40 + 39/40，2/6 次断言失败、非崩溃、无效轮 0、`exit 3` 共 0；执行者未自报会话）；**不得与 `157/157×3` 合并表述**。
 
 ### A7.1 四类能力实测
 
@@ -151,7 +151,7 @@
    两类均在同实例下一轮恢复 40/40；dev-04 第 5 次调用三轮均 40/40。**审查方独立实例**：3 轮聚合
    出现 R1 visual 38/40（间歇 1/6），两次单跑 40/40，属间歇、未稳定复现，根因未定位；阶段 B 若复现，
    须保留该轮后端日志与巡检 JSON 再定性。
-   **单路由缺页改造后的复跑频次（dev-04 隔离实例）**：后端 `127.0.0.1:18101`、靶站 `127.0.0.1:18103`、
+   **单路由缺页改造后的复跑频次（执行者未自报会话，隔离实例 `18101/18103`，证据 `reports/tests/req-1-t8-follow/`）**：后端 `127.0.0.1:18101`、靶站 `127.0.0.1:18103`、
    新建 `DATA_DIR`/`STORAGE_DIR`、`AI_ENABLED=true`+`AI_PROVIDER=mock`，跑前预热一轮；按 6 次调用统计
    `smoke-visual.mjs` = **4×40/40 + 1×38/40 + 1×39/40**，即 **2/6 次调用出现 visual 断言失败**：
    38/40 那次同轮出现 `恢复默认阈值后重新上报 1 条 -> 0` 与
@@ -163,6 +163,7 @@
    另：`smoke-click` 的 `route_unmatched` 两条（34/36、29/36）、`smoke-api-structure` 四条同挂（28/32）
    为引用记录，本轮未重现。
    **引用解耦**：`docs/progress.md` §3 第 691/707 行为 dev-05 19:34 单次聚合的实例内观测，非项目级结论，不得引作 T8 第 6 项通过依据。
+   **`aiEnv` 首跳失败→重试成功**：`4ba468d` 组 **4/4 轮**（隔离实例 `18121/18123`，`backend.log` reset 计数 0）；`8d53025` **独立复跑组 1/4 首跳即 200、3/4 首跳失败后重试成功**（隔离实例 `18131/18133`，`ECONNRESET`/`ECONNABORTED`）。两组均取到 `enabled:true`/`provider:mock` 真值。失败在客户端/轮次边界，**机制未定位，不作 R9 结论**。证据 `reports/tests/req-1-t8-4ba468d/DELTA-4ba468d.md` 与同名 JSON、`reports/tests/req-1-t8-8d53025/review-8d53025-visual.json`、`review-8d53025-r1.json`。
 
 ### A7.4 全量脚本终跑
 
@@ -174,7 +175,7 @@
 | 表单提交 R12 `smoke-submit.mjs` | 49 | 49/49 | 49/49 | 49/49 |
 | 合计 | 157 | 157/157 | 157/157 | 157/157 |
 
-- 命令：`SMOKE_BASE=http://127.0.0.1:18071 MOCK_BASE=http://127.0.0.1:18073 node scripts/smoke-req1.mjs --rounds 3 --out reports/tests/req-1-t8-final/smoke-req1.json`（隔离后端 + 隔离靶站，端口由环境注入）。**AI 口径**：该次 JSON 未记录 `ai.enabled`，无法据其判定；运行方读当时 `/api/health` 为 `ai.enabled=false`。脚本现已每轮采集 `ai.enabled`/`ai.provider`（与探活同款重试，避免长跑中的 stale socket 把自证写成 `null`），重跑即可自证；另有一组门禁跑以 `AI_ENABLED=true` + `AI_PROVIDER=mock` 执行，两段环境不同，**不得互相替代或混用**。
+- 命令：`SMOKE_BASE=http://127.0.0.1:18071 MOCK_BASE=http://127.0.0.1:18073 node scripts/smoke-req1.mjs --rounds 3 --out reports/tests/req-1-t8-final/smoke-req1.json`（隔离后端 + 隔离靶站，端口由环境注入）。**AI 口径**：该次 JSON 未记录 `ai.enabled`，无法据其判定；运行方读当时 `/api/health` 为 `ai.enabled=false`。脚本现已每轮采集 `ai.enabled`/`ai.provider`（与探活同款重试，避免长跑中的 stale socket 把自证写成 `null`），重跑即可自证（前提：带 `attemptLog` 且允许重试；首跳失败仍会发生，见 A7.3 第 6 条）；另有一组门禁跑以 `AI_ENABLED=true` + `AI_PROVIDER=mock` 执行，两段环境不同，**不得互相替代或混用**。
 - 结果（**仅下表这组实例数字，非项目级结论**）：该实例 3 轮签名逐轮相同（`visual:40/40:0:0:0|api:32/32:0:10:1|click:36/36:0:6:3|submit:49/49:0:9:0`）；JSON 记 `signatureIdentical=true`、`usableRounds=[1,2,3]`、`blockedRounds=[]`；证据 `reports/tests/req-1-t8-final/smoke-req1.json`（含每轮 `/api/health` 探活与失败断言的断言名+实际值）。
 - **同段反证（与上表并列，不得省略）**：审查方在 `0f21d32` 独立实例执行同一 `--rounds 3` 得 `signatureIdentical=false`（R1 visual 38/40，间歇），故 T8 第 6 项按「未达成（套件级间歇）」登记；详见 A7.3 第 6 条。本节与 A7.2 互相引用，只看一处也不得读成“全绿”。
 - **出处与复现边界（引用时必须照抄）**：上表由 **dev-05 于 19:34 单次聚合**提供（当时脚本版本早于 `a4b0493`，无 `attemptLog`）；审查方在 `0f21d32` 独立实例的复跑结果为 3 轮聚合出现 R1 visual 38/40（`signatureIdentical=false`），另两次单跑 40/40，属间歇（见 A7.3 第 6 条）。dev-04 阶段 A 复跑按套件各 3 轮，同样出现 visual 间歇失败。**下游不得写成“审查方 3 轮全绿”或“本轮全绿”**，上表**不得引用为 T8 第 6 项通过依据**。
