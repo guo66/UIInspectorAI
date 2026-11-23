@@ -253,5 +253,6 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
 2. **`5fa58c6` 处置：保留提交，不改写历史。** 范围标注须写明「另含 #13 在途内容 **4 个** `apps/web/**` 文件（`src/styles.css` 182+/3−、`views/Projects.vue` 96+/59−、`views/Inspections.vue` 104+/54−、`views/Issues.vue` 195+/109−）与 `scripts/capture-ui.mjs` 79+/8−」。注意：`apps/web` 下是 **4 个**文件，第 5 个在 `scripts/`，写「5 个 apps/web 文件」会让审查去找不存在的文件。
 3. **#17 审查范围（路径白名单，排除他人内容）**：
    `git show 5fa58c6 -- scripts/real-system-8pages.mjs scripts/lib/real-system-env.mjs scripts/smoke-real-system.mjs scripts/rerun-real-system.mjs scripts/TEST_INDEX.md docs/guides/real-system-inspection.md docs/progress.md README.md`
-4. **受限验收边界**（环境不可用时）：验收 1/2/3/5/6/7/9/10 可判；**4（工作台单页 9/9）与 8（`ALLOWED_HOSTS` 三步回读）不得豁免为通过**，记「未验证（`REAL_*` 未注入、后端白名单未加载）」，#17 保持 blocked、R2/R3 不派发，环境就绪后补跑再判。
+4. **受限验收边界**（环境不可用时）：验收 1/2/3/5/6/7 可判（任务文本共 8 条验收，无 9/10）；**4（工作台单页 9/9）与 8（`ALLOWED_HOSTS` 三步回读）不得豁免为通过**，记「未验证（`REAL_*` 未注入、后端白名单未加载）」，环境就绪后补跑再判。
 5. 若项目负责人另行决定以受限证据关闭 #17，须在验收节点写明豁免范围、理由与补跑条件；本条为默认口径，不替代该决定。
+6. **2026-11-23 13:59 项目负责人授权受限关闭**（消息 id=335，立即生效）：按受限范围关闭 #17，验收项 4 挂 B2，#18 由项目负责人 15:20 放行。本条取代第 4 条的默认口径；豁免范围、理由与补跑条件仍须写入验收节点与 `reports/tests/req-4-real-system-r1/ACCEPTANCE-HOLD.md`，关闭结论不得写成「真实 8 页已通过」。
