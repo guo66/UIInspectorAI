@@ -223,8 +223,26 @@ R1/R2 由同一执行者承接（凭据、环境与预检结论不交接）。de
 
 连带三项（缺一即白跑一轮）：
 
-1. **ALLOWED_HOSTS**：现白名单为 `127.0.0.1`、`localhost`、`<内网主机>`（§2 F7），不含新主机名，巡检会被后端拒绝。须通过 `.env` 追加新主机名（环境注入，不改代码默认值），并在 `docs/guides/real-system-inspection.md` 与 `scripts/TEST_INDEX.md` 的前置条件中写明。
-2. **HTTPS 8443**：若为自签证书，须明确处理方式（Playwright `ignoreHTTPSErrors: true`，或 `NODE_EXTRA_CA_CERTS` 指向内部 CA）。证书错误不得被当作「页面不可达」；导航失败须区分三类原因：证书/握手错误、连接不可达、登录判据未满足。
+1. **ALLOWED_HOSTS**：`.env` 已含新主机（2026-11-23 13:45 实测命中），但运行中后端 `GET /api/health` 的 `allowedHosts` 仍为旧三项，说明改动未加载 → 须重启后端并回读确认，不改代码默认值。
+2. **HTTPS 8443**：实测 `ssl_verify_result=0`（证书可正常校验，非自签），无需 `ignoreHTTPSErrors` 或 `NODE_EXTRA_CA_CERTS`；`classifyFailure` 的证书分支保留作兜底。导航失败必须区分三类原因：证书/握手错误、连接不可达、登录判据未满足。
 3. **项目 baseUrl 切换**：项目 `dd5a67d8-…` 已配齐 8 页 routes（§2 F3），本次只切换 baseUrl 与机构配置，不重建 routes。
 
 阻塞口径：本需求此前阻塞于「登录判据与环境未定」，新环境给出即解除该阻塞条件；解除以 ALLOWED_HOSTS、baseUrl、REAL_ORG 三项落地为准，不再等待用户输入。若 14:00 仍无可执行进展，由架构师改派接手人，且不派给正在返修 T5 的后端成员。
+
+### B.1 放行判据与降级措辞（2026-11-23 13:45 实测）
+
+| 项 | 实测结果 | 结论 |
+| --- | --- | --- |
+| 新环境可达性 | `https://<新主机>:8443/` → 200，0.07s；`ssl_verify_result=0` | 证书可正常校验（非自签）；不需要 `ignoreHTTPSErrors`/`NODE_EXTRA_CA_CERTS` |
+| DNS | 解析到内网 `192.168.x` 地址 | 与旧环境同链路，走内网 |
+| `.env` 变量 | `REAL_BASE`/`REAL_USER`/`REAL_PASS`/`REAL_ORG` 均 0 条；`ALLOWED_HOSTS` 已含新主机 | 只缺 4 个 `REAL_*`，白名单无需再改 |
+| 运行中后端 | `/api/health` 的 `allowedHosts` 仍为旧三项 | 白名单未加载，**必须重启后端**后才可巡检 |
+| 凭据注入方式 | 加载器支持 `REAL_USER_REF=<仓外 JSON>`，且拒绝指向仓库内路径 | 优先 `REAL_USER_REF`（更贴合「安全存储引用」），次选 `.env` 的 `REAL_USER`/`REAL_PASS` |
+
+放行三条判据（全绿才放 dev-05 跑，任一不满足按 B 执行）：
+
+1. `grep -cE "^(REAL_BASE|REAL_USER|REAL_PASS|REAL_ORG)=" .env` 结果为 4（或 `REAL_USER_REF` 指向仓外文件替代账号密码两项）。
+2. 重启后端后 `GET /api/health` 的 `allowedHosts` 含新主机。
+3. 单页试跑 ≤2 分钟成功：`real-system-8pages.mjs --pages 工作台` 返回 `status=success`、`httpStatus=200`、`issueCount` 有值。
+
+B 方案（截止时点无回执）的统一措辞：报告与任务节点写「**未取得新环境证据：`REAL_BASE`/`REAL_USER`/`REAL_PASS`/`REAL_ORG` 未注入，运行中后端白名单未包含新主机**」，交付物为「脚本与文档就绪证据 + 旧环境登录阻塞复现（带 `REAL_ORG` 时 `waitForSelector` 15s 超时；不带时 `successSelector` 未命中、0 页面）」；R2 的覆盖页数与人工对照列标「未采集」，**不得**以旧环境数据替代或估算。
