@@ -1,4 +1,11 @@
-import type { ConsoleEntry, DomSummary, NetworkEntry, RawIssue } from '@uiai/shared';
+import type {
+  ConsoleEntry,
+  DomSummary,
+  NetworkEntry,
+  RawIssue,
+  VisualConfig,
+  VisualDiffSummary,
+} from '@uiai/shared';
 
 /** 元素遮挡探测结果（由采集器在页面内产出，规则层只消费不采集） */
 export interface OverlapCandidate {
@@ -24,6 +31,10 @@ export interface RuleContext {
   consoleLog: ConsoleEntry[];
   networkLog: NetworkEntry[];
   overlaps: OverlapCandidate[];
+  /** 视觉比对测量结果（采集阶段产出）；未比对时为 null/undefined */
+  visualDiff?: VisualDiffSummary | null;
+  /** 项目视觉配置；缺省按共享默认值判定 */
+  visualConfig?: VisualConfig;
 }
 
 export interface Rule {

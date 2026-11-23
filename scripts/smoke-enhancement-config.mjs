@@ -250,12 +250,19 @@ try {
 
     const detail = await req('GET', `/api/inspections/${inspectionId}`);
     const pages = detail.json?.data?.pages ?? [];
-    const sourcePage = pages.find((p) => p.status === 'success' && p.screenshotUrl);
+    const routePath = '/login';
+    // T3 起首次巡检自动建立基线；人工覆盖必须使用同路由页面的截图（P3 裁定）
+    const sourcePage = pages.find(
+      (p) => p.status === 'success' && p.screenshotUrl && String(p.url).endsWith(routePath),
+    );
     check('存在可用于基线覆盖的成功页截图', Boolean(sourcePage), pages.map((p) => `${p.routeName}:${p.status}`));
 
-    const routePath = '/login';
-    const emptyList = await req('GET', `/api/projects/${baselineProject.id}/baselines`);
-    check('基线初始列表为空', emptyList.status === 200 && emptyList.json?.data?.length === 0);
+    const autoList = await req('GET', `/api/projects/${baselineProject.id}/baselines`);
+    const autoBaseline = (autoList.json?.data ?? []).find((b) => b.routePath === routePath);
+    check('首次巡检自动建立 auto 基线', autoList.status === 200 && autoBaseline?.source === 'auto', {
+      status: autoList.status,
+      baselines: (autoList.json?.data ?? []).map((b) => `${b.routePath}:${b.source}`),
+    });
 
     const override = await req('POST', `/api/projects/${baselineProject.id}/baselines`, {
       routePath,
@@ -271,12 +278,13 @@ try {
         && override.json?.data?.height > 0, override.json?.data);
 
     const listed = await req('GET', `/api/projects/${baselineProject.id}/baselines`);
-    const baseline = listed.json?.data?.[0];
-    check('列表出现 manual 基线且 imageUrl 指向文件接口',
-      listed.json?.data?.length === 1
+    const routeBaselines = (listed.json?.data ?? []).filter((b) => b.routePath === routePath);
+    const baseline = routeBaselines[0];
+    check('该路由出现 manual 基线且 imageUrl 指向文件接口',
+      routeBaselines.length === 1
         && baseline?.source === 'manual'
         && baseline?.routePath === routePath
-        && String(baseline?.imageUrl).includes('/api/files/baseline/'), baseline);
+        && String(baseline?.imageUrl).includes('/api/files/baseline/'), routeBaselines);
 
     const image = await fetch(BASE + baseline.imageUrl);
     const imageBuf = Buffer.from(await image.arrayBuffer());
@@ -291,12 +299,13 @@ try {
       pageResultId: sourcePage.id,
     });
     const listedAgain = await req('GET', `/api/projects/${baselineProject.id}/baselines`);
-    check('重复覆盖同一 routePath 幂等（1 条且 id 不变）',
+    const againForRoute = (listedAgain.json?.data ?? []).filter((b) => b.routePath === routePath);
+    check('重复覆盖同一 routePath 幂等（该路由 1 条且 id 不变）',
       again.status === 200
-        && listedAgain.json?.data?.length === 1
-        && listedAgain.json?.data?.[0]?.id === baseline.id, {
+        && againForRoute.length === 1
+        && againForRoute[0]?.id === baseline.id, {
         status: again.status,
-        count: listedAgain.json?.data?.length,
+        count: againForRoute.length,
       });
 
     const otherProjectRes = await req('POST', '/api/projects', {
@@ -330,10 +339,11 @@ try {
 
     const removed = await req('DELETE', `/api/projects/${baselineProject.id}/baselines/${baseline.id}`);
     const afterDelete = await req('GET', `/api/projects/${baselineProject.id}/baselines`);
-    check('删除基线返回 204 且列表为空',
-      removed.status === 204 && afterDelete.json?.data?.length === 0, {
+    const afterDeleteForRoute = (afterDelete.json?.data ?? []).filter((b) => b.routePath === routePath);
+    check('删除基线返回 204 且该路由基线清空',
+      removed.status === 204 && afterDeleteForRoute.length === 0, {
         status: removed.status,
-        count: afterDelete.json?.data?.length,
+        count: afterDeleteForRoute.length,
       });
     const imageGone = await req('GET', `/api/files/baseline/${baseline.id}`);
     check('删除后基线图片返回 404', imageGone.status === 404, imageGone.status);

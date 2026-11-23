@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { ConsoleEntry, DomSummary, InspectionDto, InspectionProgress, NetworkEntry, PageResultDto } from '@uiai/shared';
+import type {
+  ConsoleEntry,
+  DomSummary,
+  InspectionDto,
+  InspectionProgress,
+  NetworkEntry,
+  PageResultDto,
+  VisualDiffSummary,
+} from '@uiai/shared';
 import { getDb } from '../db/index.js';
 import { notFound } from '../lib/errors.js';
 
@@ -34,6 +42,7 @@ interface PageResultRow {
   console_log: string | null;
   network_log: string | null;
   dom_summary: string | null;
+  visual_diff: string | null;
   error: string | null;
   seq: number;
   issue_count?: number;
@@ -169,6 +178,8 @@ export interface PageResultInput {
   consoleLog: ConsoleEntry[];
   networkLog: NetworkEntry[];
   domSummary: DomSummary | null;
+  /** 视觉比对结果摘要；未比对（含全局关闭）为 null */
+  visualDiff?: VisualDiffSummary | null;
   error: string | null;
   seq: number;
 }
@@ -179,8 +190,8 @@ export function createPageResult(input: PageResultInput): string {
     .prepare(
       `INSERT INTO page_results
         (id, inspection_id, url, route_name, status, http_status, load_ms, screenshot, snapshot,
-         console_log, network_log, dom_summary, error, seq)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         console_log, network_log, dom_summary, visual_diff, error, seq)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -195,10 +206,21 @@ export function createPageResult(input: PageResultInput): string {
       JSON.stringify(input.consoleLog),
       JSON.stringify(input.networkLog),
       input.domSummary ? JSON.stringify(input.domSummary) : null,
+      input.visualDiff ? JSON.stringify(input.visualDiff) : null,
       input.error,
       input.seq,
     );
   return id;
+}
+
+function parseVisualDiff(raw: string | null): VisualDiffSummary | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as VisualDiffSummary;
+  } catch {
+    // 历史或损坏的 JSON 不影响页面结果读取
+    return null;
+  }
 }
 
 function toPageDto(row: PageResultRow): PageResultDto {
@@ -214,6 +236,7 @@ function toPageDto(row: PageResultRow): PageResultDto {
     hasSnapshot: Boolean(row.snapshot),
     issueCount: row.issue_count ?? 0,
     error: row.error,
+    visualDiff: parseVisualDiff(row.visual_diff),
   };
 }
 
@@ -250,6 +273,16 @@ export function getPageResultPaths(id: string): { screenshot: string | null; sna
     .prepare('SELECT screenshot, snapshot FROM page_results WHERE id = ?')
     .get(id) as { screenshot: string | null; snapshot: string | null } | undefined;
   return row ?? null;
+}
+
+/** 视觉差异裁剪图的 storage 相对路径；该页无比对结果或该序号无裁剪图时返回 null */
+export function getVisualDiffCropPath(pageResultId: string, index: number): string | null {
+  const row = getDb()
+    .prepare('SELECT visual_diff FROM page_results WHERE id = ?')
+    .get(pageResultId) as Pick<PageResultRow, 'visual_diff'> | undefined;
+  if (!row?.visual_diff) return null;
+  const diff = parseVisualDiff(row.visual_diff);
+  return diff?.cropPaths?.[index] ?? null;
 }
 
 export function countInspectionsForProject(projectId: string): number {

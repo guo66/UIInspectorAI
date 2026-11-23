@@ -12,6 +12,7 @@ import {
   BASELINE_SOURCES,
   InteractionConfigSchema,
   VisualConfigSchema,
+  VisualDiffSchema,
 } from './enhancement.js';
 
 /* ---------------------------------- 基础 ---------------------------------- */
@@ -235,6 +236,8 @@ export const PageResultDtoSchema = z.object({
   hasSnapshot: z.boolean(),
   issueCount: z.number().int().nonnegative(),
   error: z.string().nullable(),
+  /** req#1：视觉比对结果摘要；未比对（含全局关闭）为 null */
+  visualDiff: VisualDiffSchema.nullable().optional(),
 });
 
 /* -------------------------------- 视觉基线 -------------------------------- */

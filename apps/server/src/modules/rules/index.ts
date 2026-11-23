@@ -8,6 +8,7 @@ import { horizontalOverflowRule } from './horizontalOverflow.js';
 import { imageBrokenRule } from './imageBroken.js';
 import { mainAreaSizeRule } from './mainAreaSize.js';
 import { networkErrorRule } from './networkError.js';
+import { visualChangeRule } from './visualChange.js';
 import type { Rule, RuleContext } from './types.js';
 
 /** 规则注册表：新增规则只需在此追加，执行器与 API 无需改动 */
@@ -20,10 +21,12 @@ export const rules: readonly Rule[] = [
   imageBrokenRule,
   consoleErrorRule,
   networkErrorRule,
+  visualChangeRule,
 ];
 
 export type { Rule, RuleContext } from './types.js';
 export { THRESHOLDS } from './types.js';
+export { applyVisualSuppression, LAYOUT_RULE_IDS, isVisualChangeDetected } from './visualChange.js';
 
 /** 去重键：同一规则 + 同一元素/标题只保留一条 */
 function issueKey(issue: RawIssue): string {

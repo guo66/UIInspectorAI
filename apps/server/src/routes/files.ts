@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import type { FastifyPluginAsync } from 'fastify';
-import { notFound } from '../lib/errors.js';
+import { badRequest, notFound } from '../lib/errors.js';
 import { absoluteFromRelative } from '../lib/storage.js';
 import { parseId } from '../lib/validate.js';
 import { getBaselineScreenshot } from '../repositories/baselines.js';
-import { getPageResultPaths } from '../repositories/inspections.js';
+import { getPageResultPaths, getVisualDiffCropPath } from '../repositories/inspections.js';
 
 export const filesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/files/screenshot/:pageResultId', async (request, reply) => {
@@ -38,5 +38,20 @@ export const filesRoutes: FastifyPluginAsync = async (app) => {
       .header('cache-control', 'private, max-age=3600')
       .type('image/png')
       .send(fs.createReadStream(found.absPath));
+  });
+
+  // req#1：视觉差异区域裁剪图（index 0~2，对应 R9 证据中的 cropIndex）
+  app.get('/files/visual-diff/:pageResultId/:index', async (request, reply) => {
+    const { pageResultId, index } = request.params as { pageResultId: string; index: string };
+    const cropIndex = Number(index);
+    if (!Number.isInteger(cropIndex) || cropIndex < 0 || cropIndex > 2) {
+      throw badRequest('裁剪图序号必须为 0~2 的整数');
+    }
+    const relPath = getVisualDiffCropPath(parseId(pageResultId), cropIndex);
+    if (!relPath) throw notFound('该页面没有对应的视觉差异裁剪图');
+    const abs = absoluteFromRelative(relPath);
+    if (!fs.existsSync(abs)) throw notFound('裁剪图文件不存在');
+    // 裁剪图内容对应一次具体比对结果，缺失时立即失效，不做长缓存
+    return reply.header('cache-control', 'private, no-cache').type('image/png').send(fs.createReadStream(abs));
   });
 };

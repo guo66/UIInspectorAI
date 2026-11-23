@@ -17,7 +17,8 @@ import {
 import { closeBrowser, createContext } from './browser.js';
 import { applyCookies, login, type LoginInput } from './login.js';
 import { attachCollectors, captureArtifacts, collectDomSummary, probeOverlaps } from './collector.js';
-import { runRules } from '../rules/index.js';
+import { applyVisualSuppression, runRules } from '../rules/index.js';
+import { runVisualCompare } from '../visual/baseline.js';
 import { createIssues, listIssues } from '../../repositories/issues.js';
 import { diagnoseIssueById } from '../ai/service.js';
 import { isAiUsable } from '../ai/diagnose.js';
@@ -124,6 +125,36 @@ async function runInspection(inspectionId: string): Promise<void> {
         const pageResultId = randomUUID();
         const artifacts = await captureArtifacts(page, inspectionId, pageResultId);
 
+        // 视觉比对：只测量不归因；任何失败降级为 skipped，不影响页面结果
+        let visualDiff = await runVisualCompare({
+          context,
+          projectId: project.id,
+          routePath: route.path,
+          routeName: route.name,
+          inspectionId,
+          pageResultId,
+          screenshotRelPath: artifacts.screenshot,
+          visualConfig: project.visualConfig,
+        });
+
+        // 规则检测：纯函数，不依赖 AI；单条规则抛错已在执行器内隔离
+        const rawIssues = runRules({
+          url,
+          routeName: route.name,
+          viewport: page.viewportSize() ?? { width: 1440, height: 900 },
+          loadMs,
+          domSummary,
+          consoleLog: collectors.consoleLog,
+          networkLog: collectors.networkLog,
+          overlaps,
+          visualDiff,
+          visualConfig: project.visualConfig,
+        });
+        // 同页已由布局类静态规则报出异常时，视觉结论让位并记录抑制来源
+        const suppression = applyVisualSuppression(rawIssues, visualDiff);
+        visualDiff = suppression.visualDiff ?? visualDiff;
+        const issues = suppression.issues;
+
         createPageResult({
           id: pageResultId,
           inspectionId,
@@ -137,22 +168,12 @@ async function runInspection(inspectionId: string): Promise<void> {
           consoleLog: collectors.consoleLog,
           networkLog: collectors.networkLog,
           domSummary,
+          visualDiff,
           error: null,
           seq: index,
         });
         passed += 1;
 
-        // 规则检测：纯函数，不依赖 AI；单条规则抛错已在执行器内隔离
-        const issues = runRules({
-          url,
-          routeName: route.name,
-          viewport: page.viewportSize() ?? { width: 1440, height: 900 },
-          loadMs,
-          domSummary,
-          consoleLog: collectors.consoleLog,
-          networkLog: collectors.networkLog,
-          overlaps,
-        });
         if (issues.length > 0) {
           createIssues(
             issues.map((issue) => ({

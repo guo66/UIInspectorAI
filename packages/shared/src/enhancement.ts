@@ -157,6 +157,68 @@ export const ApiExpectationSchema = z.object({
 
 export const ApiExpectationsSchema = z.array(ApiExpectationSchema).default([]);
 
+/* ------------------------------ 视觉比对结果 ------------------------------ */
+
+export const VISUAL_DIFF_STATUSES = ['baseline_created', 'compared', 'skipped'] as const;
+export type VisualDiffStatus = (typeof VISUAL_DIFF_STATUSES)[number];
+
+/**
+ * 跳过原因（page_results.visual_diff.reason）：
+ * disabled=全局或项目关闭；dimension_mismatch=与基线尺寸不同；
+ * decode_error=PNG 解码失败；baseline_unreadable=基线文件读取失败；
+ * probe_error=空白页创建/脚本执行失败；timeout=比对超过 5s。
+ */
+export const VISUAL_DIFF_SKIP_REASONS = [
+  'disabled',
+  'dimension_mismatch',
+  'decode_error',
+  'baseline_unreadable',
+  'probe_error',
+  'timeout',
+] as const;
+export type VisualDiffSkipReason = (typeof VISUAL_DIFF_SKIP_REASONS)[number];
+
+export const VisualDiffBBoxSchema = z.object({
+  x: z.number().int().nonnegative(),
+  y: z.number().int().nonnegative(),
+  width: z.number().int().nonnegative(),
+  height: z.number().int().nonnegative(),
+});
+
+/** 差异聚类：bbox 为该聚类内实际差异像素的包围盒，cropIndex 指向已落盘的裁剪图序号 */
+export const VisualDiffClusterSchema = z.object({
+  bbox: VisualDiffBBoxSchema,
+  pixels: z.number().int().nonnegative(),
+  cropIndex: z.number().int().nonnegative().max(2).optional(),
+});
+
+/**
+ * 视觉比对结果摘要（page_results.visual_diff）。
+ * 只描述测量事实，不含缺陷判定结论；判定由 R9 与抑制逻辑负责。
+ */
+export const VisualDiffSchema = z.object({
+  status: z.enum(VISUAL_DIFF_STATUSES),
+  /** 跳过原因，status='compared' 时为空 */
+  reason: z.string().max(120).optional(),
+  width: z.number().int().nonnegative(),
+  height: z.number().int().nonnegative(),
+  diffPixels: z.number().int().nonnegative(),
+  /** 差异像素占比 = diffPixels / (width*height) */
+  ratio: z.number().min(0).max(1),
+  clusters: z.array(VisualDiffClusterSchema).max(5).default([]),
+  threshold: z.number().min(0).max(1),
+  pixelTolerance: z.number().int().min(0).max(128),
+  /** 视觉结论让位于静态布局规则时为 true */
+  suppressed: z.boolean().optional(),
+  /** 命中的静态布局规则 ID */
+  suppressedBy: z.array(z.string()).optional(),
+  baselineId: z.string().optional(),
+  /** 前 3 个聚类的裁剪图（storage 相对路径） */
+  cropPaths: z.array(z.string()).optional(),
+});
+
+export type VisualDiffSummary = z.infer<typeof VisualDiffSchema>;
+
 /* --------------------------------- 视觉配置 --------------------------------- */
 
 export const VisualConfigSchema = z.object({

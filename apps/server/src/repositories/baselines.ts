@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import type { BaselineSource, ProjectDto, VisualBaselineDto } from '@uiai/shared';
 import { getDb } from '../db/index.js';
 import { baselineSourceInvalid, notFound } from '../lib/errors.js';
+import { resolveRouteUrl } from '../lib/security.js';
 import { absoluteFromRelative, bucketDir } from '../lib/storage.js';
 
 interface BaselineRow {
@@ -22,6 +23,7 @@ interface BaselineRow {
 interface PageResultSourceRow {
   id: string;
   project_id: string;
+  url: string;
   status: string;
   screenshot: string | null;
 }
@@ -101,7 +103,7 @@ export function getBaselineByRoute(
 function getPageResultSource(pageResultId: string): PageResultSourceRow | null {
   const row = getDb()
     .prepare(
-      `SELECT pr.id, i.project_id, pr.status, pr.screenshot
+      `SELECT pr.id, i.project_id, pr.url, pr.status, pr.screenshot
        FROM page_results pr
        JOIN inspections i ON i.id = pr.inspection_id
        WHERE pr.id = ?`,
@@ -110,8 +112,30 @@ function getPageResultSource(pageResultId: string): PageResultSourceRow | null {
   return row ?? null;
 }
 
+/** 路径比较口径：忽略末尾斜杠差异，保留大小写（路径大小写敏感站点） */
+function normalizePath(pathname: string): string {
+  if (pathname.length > 1 && pathname.endsWith('/')) return pathname.replace(/\/+$/, '') || '/';
+  return pathname;
+}
+
+/**
+ * 人工覆盖基线的截图来源校验：来源页面 URL 必须与项目该路由解析出的地址同源同路径。
+ * 跨页截图会让基线内容与路由不符，后续比对会出现整页伪差异。
+ */
+export function isSameRouteSource(pageUrl: string, baseUrl: string, routePath: string): boolean {
+  try {
+    const page = new URL(pageUrl);
+    const expected = new URL(resolveRouteUrl(baseUrl, routePath));
+    return (
+      page.origin === expected.origin && normalizePath(page.pathname) === normalizePath(expected.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export interface ManualBaselineInput {
-  project: Pick<ProjectDto, 'id' | 'routes'>;
+  project: Pick<ProjectDto, 'id' | 'routes' | 'baseUrl'>;
   routePath: string;
   /** 由路由层按项目路由解析；缺失时按路径原样记录 */
   routeName: string | null;
@@ -133,6 +157,11 @@ export function upsertManualBaseline(input: ManualBaselineInput): VisualBaseline
   }
   if (!page.screenshot) {
     throw baselineSourceInvalid('该页面结果没有截图，不能作为基线来源');
+  }
+  if (!isSameRouteSource(page.url, input.project.baseUrl, input.routePath)) {
+    throw baselineSourceInvalid('截图来源页面与目标页面路径不一致，请用该页面自身的截图覆盖基线', [
+      { path: 'pageResultId', message: `来源页面 ${page.url} 与 ${resolveRouteUrl(input.project.baseUrl, input.routePath)} 不一致` },
+    ]);
   }
 
   const sourceAbs = absoluteFromRelative(page.screenshot);
@@ -167,6 +196,58 @@ export function upsertManualBaseline(input: ManualBaselineInput): VisualBaseline
   const saved = getDb()
     .prepare('SELECT * FROM visual_baselines WHERE project_id = ? AND route_path = ?')
     .get(input.project.id, input.routePath) as BaselineRow | undefined;
+  if (!saved) throw notFound('基线记录保存失败');
+  return toDto(saved);
+}
+
+export interface AutoBaselineInput {
+  projectId: string;
+  routePath: string;
+  routeName: string | null;
+  inspectionId: string;
+  data: Buffer;
+  width: number;
+  height: number;
+}
+
+/**
+ * 首次成功页自动建立基线：复制本次截图到基线路径并写库。
+ * 已有同键基线时返回 null 且不写文件，保证人工覆盖的基线不会被自动建立覆盖。
+ */
+export function createAutoBaselineIfAbsent(input: AutoBaselineInput): VisualBaselineDto | null {
+  const existing = getDb()
+    .prepare('SELECT id FROM visual_baselines WHERE project_id = ? AND route_path = ?')
+    .get(input.projectId, input.routePath) as { id: string } | undefined;
+  if (existing) return null;
+
+  const relPath = baselineRelativePath(input.projectId, input.routePath);
+  bucketDir('visual-baselines', input.projectId);
+  fs.writeFileSync(absoluteFromRelative(relPath), input.data);
+
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  getDb()
+    .prepare(
+      `INSERT INTO visual_baselines
+        (id, project_id, route_path, route_name, screenshot, width, height, source, inspection_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?)`,
+    )
+    .run(
+      id,
+      input.projectId,
+      input.routePath,
+      input.routeName,
+      relPath,
+      input.width,
+      input.height,
+      input.inspectionId,
+      now,
+      now,
+    );
+
+  const saved = getDb()
+    .prepare('SELECT * FROM visual_baselines WHERE project_id = ? AND route_path = ?')
+    .get(input.projectId, input.routePath) as BaselineRow | undefined;
   if (!saved) throw notFound('基线记录保存失败');
   return toDto(saved);
 }

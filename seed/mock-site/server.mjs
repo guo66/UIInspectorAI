@@ -4,7 +4,7 @@
 //   5 白屏      6 元素遮挡      7 页面超时
 import http from 'node:http';
 
-const PORT = Number(process.env.MOCK_PORT ?? 4000);
+const PORT = Number(process.env.MOCK_PORT ?? 18003);
 const HOST = process.env.MOCK_HOST ?? '127.0.0.1';
 
 const LAYOUT = (title, body, extraHead = '') => `<!doctype html>
@@ -36,6 +36,7 @@ const LAYOUT = (title, body, extraHead = '') => `<!doctype html>
   .login-wrap input { width: 100%; padding: 9px 10px; margin: 6px 0 14px; border: 1px solid #d1d5db; border-radius: 6px; }
   .hint { font-size: 12px; color: #6b7280; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: 12px; }
+  .layout-banner { background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; padding: 0 16px; color: #3730a3; font-size: 14px; margin-bottom: 16px; }
 </style>${extraHead}</head>
 <body>
 <header>
@@ -199,6 +200,44 @@ const EMPTY = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>空白页</title></head>
 <body style="margin:0;background:#fff"><!-- 缺陷 5：白屏，主体内容为空 --></body></html>`;
 
+/**
+ * 视觉基线比对靶页：变体 1/2 在横幅高度、卡片顺序、表格列宽上产生确定性差异，
+ * 且不触发任何静态布局规则（无溢出、无遮挡、无破图、无 Console/接口错误）。
+ * 切换接口：POST /api/mock/layout {variant:1|2}；当前变体：GET /api/mock/layout。
+ */
+let layoutVariant = 1;
+
+const LAYOUT_PAGE = () => {
+  const v2 = layoutVariant === 2;
+  const bannerHeight = v2 ? 168 : 96;
+  const cards = v2
+    ? [['待发货', '37'], ['销售额', '¥ 86,420'], ['今日订单', '1,284']]
+    : [['今日订单', '1,284'], ['销售额', '¥ 86,420'], ['待发货', '37']];
+  const cardHtml = cards
+    .map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`)
+    .join('');
+  const cols = v2
+    ? '<col style="width:320px"><col style="width:180px"><col>'
+    : '<col style="width:180px"><col style="width:320px"><col>';
+  return LAYOUT('布局巡检', `
+<h1>布局巡检样例 <span class="badge">variant ${v2 ? 2 : 1}</span></h1>
+<div class="layout-banner" style="height:${bannerHeight}px;line-height:${bannerHeight}px">季度运营横幅（内容固定，仅高度随变体变化）</div>
+<div class="cards">${cardHtml}</div>
+<h2 style="font-size:15px;margin:24px 0 8px">区域汇总</h2>
+<table class="layout-table" style="width:100%;table-layout:fixed">
+  <colgroup>${cols}</colgroup>
+  <thead><tr><th>区域</th><th>负责人</th><th>本月订单</th></tr></thead>
+  <tbody>
+    <tr><td>华东</td><td>张伟</td><td>428</td></tr>
+    <tr><td>华南</td><td>李娜</td><td>316</td></tr>
+    <tr><td>华北</td><td>王强</td><td>251</td></tr>
+    <tr><td>西南</td><td>刘洋</td><td>189</td></tr>
+  </tbody>
+</table>
+<p class="hint">本页只用于视觉基线比对验证，不应触发任何既有静态规则。</p>
+`);
+};
+
 // 缺陷 8：父容器 overflow:hidden 把超宽元素裁掉（页面不出现横向滚动条，
 // 属于“元素超出视口”而非“页面水平溢出”，用于区分 R2 与 R4）
 const CLIPPED = LAYOUT('推广位', `
@@ -235,7 +274,7 @@ function html(res, body, status = 200) {
   res.end(body);
 }
 
-const PROTECTED = new Set(['/dashboard', '/orders', '/reports', '/settings', '/overlap', '/empty', '/clipped', '/slow']);
+const PROTECTED = new Set(['/dashboard', '/orders', '/reports', '/settings', '/overlap', '/empty', '/clipped', '/slow', '/layout']);
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -264,6 +303,25 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/report') return json(res, 200, { total: 128400 });
   if (pathname === '/api/orders') return json(res, 200, { total: 18 });
 
+  // 视觉比对靶页变体切换（供冒烟脚本使用，不要求登录态）
+  if (pathname === '/api/mock/layout') {
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        let payload = {};
+        try { payload = JSON.parse(body || '{}'); } catch { /* ignore */ }
+        const variant = Number(payload.variant);
+        if (variant !== 1 && variant !== 2) return json(res, 400, { error: 'variant 必须为 1 或 2' });
+        layoutVariant = variant;
+        json(res, 200, { variant: layoutVariant });
+      });
+      return;
+    }
+    if (req.method === 'GET') return json(res, 200, { variant: layoutVariant });
+    return json(res, 405, { error: 'method not allowed' });
+  }
+
   if (pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
 
   // ---- 登录页 / 根路径 ----
@@ -286,6 +344,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/overlap') return html(res, OVERLAP);
   if (pathname === '/clipped') return html(res, CLIPPED);
   if (pathname === '/empty') return html(res, EMPTY);
+  if (pathname === '/layout') return html(res, LAYOUT_PAGE());
 
   // 缺陷 7：页面超时（25s 后才响应，明显超过默认 15s 导航超时，保证确定性失败）
   if (pathname === '/slow') {
@@ -298,7 +357,18 @@ const server = http.createServer((req, res) => {
   html(res, LAYOUT('404', `<h1>页面不存在</h1><p class="hint">${pathname}</p>`), 404);
 });
 
+// 端口占用属启动级错误：明确报错退出，避免静默换端口导致脚本打到别的服务
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.error(`[mock-site] 端口 ${PORT} 已被占用：请释放该端口或通过 MOCK_PORT 指定空闲端口后重试`);
+    process.exit(1);
+  }
+  console.error('[mock-site] 启动失败：', err);
+  process.exit(1);
+});
+
 server.listen(PORT, HOST, () => {
   console.log(`[mock-site] 演示业务系统已启动：http://${HOST}:${PORT}`);
-  console.log('[mock-site] 账号 demo / demo123；页面：/dashboard /orders /reports /settings /overlap /empty /slow');
+  console.log('[mock-site] 账号 demo / demo123；页面：/dashboard /orders /reports /settings /overlap /empty /slow /layout');
+  console.log('[mock-site] 视觉比对变体：GET/POST /api/mock/layout {variant:1|2}');
 });
