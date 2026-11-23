@@ -485,6 +485,8 @@ onBeforeUnmount(() => {
 
 .kpi-change {
   margin: 0;
+  /* 贴在卡片底部：上下文行数不同时四卡环比行与卡底仍对齐 */
+  margin-top: auto;
   font-size: var(--uiai-font-caption-size);
   line-height: var(--uiai-font-caption-line);
   color: var(--uiai-text-2);

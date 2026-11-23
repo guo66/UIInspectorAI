@@ -77,8 +77,21 @@ const readShell = (page) =>
       title: titleEl?.textContent?.trim() ?? '',
       breadcrumb: crumb ? crumb.textContent.replace(/\s+/g, ' ').trim() : '',
       kpiDeco: document.querySelectorAll('.kpi-spark, .spark-bar, .kpi-icon').length,
+      // 四卡对齐：数值顶边、上下文首行顶边、卡底
+      kpiCards: [...document.querySelectorAll('.kpi-card')]
+        .filter((card) => visible(card) && card.querySelector('.kpi-value'))
+        .map((card) => {
+          const value = card.querySelector('.kpi-value');
+          const context = card.querySelector('.kpi-context');
+          return {
+            valueTop: Math.round(value.getBoundingClientRect().top),
+            contextTop: context ? Math.round(context.getBoundingClientRect().top) : null,
+            bottom: Math.round(card.getBoundingClientRect().bottom),
+          };
+        }),
       solidButtons: heights('.el-button', (el) => !el.classList.contains('is-link') && !el.classList.contains('is-text')),
-      inputs: heights('.el-input__wrapper, .el-select__wrapper'),
+      inputs: heights('.el-input__wrapper'),
+      selects: heights('.el-select__wrapper'),
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     };
   });
@@ -108,32 +121,61 @@ for (const [width, height] of [
   let shell;
   const errors = await withPage(width, height, async (page) => {
     await goto(page, '/');
+    await page.waitForSelector('.kpi-value', { timeout: 8000 }).catch(() => {});
     shell = await readShell(page);
   });
+  // 口径：验收 6/9 与设计 §6.1（06803a8）均为「卡内装饰图标全宽度不保留」，故三档都断言 0
   check(shell.kpiDeco === 0, `${width} 档 KPI 卡内迷你趋势柱/装饰图标数量为 0（实测 ${shell.kpiDeco}）`);
+  if (width === 1440) {
+    const values = shell.kpiCards.map((card) => card.valueTop);
+    const contexts = shell.kpiCards.map((card) => card.contextTop).filter((value) => value !== null);
+    const bottoms = shell.kpiCards.map((card) => card.bottom);
+    const spread = (list) => (list.length > 0 ? Math.max(...list) - Math.min(...list) : 999);
+    check(shell.kpiCards.length === 4, `1440 档 KPI 卡数量为 4（实测 ${shell.kpiCards.length}）`);
+    check(spread(values) <= 1, `1440 档四卡数值顶边一致（极差 ${spread(values)}px）`);
+    check(spread(contexts) <= 1, `1440 档四卡上下文首行顶边一致（极差 ${spread(contexts)}px）`);
+    check(spread(bottoms) <= 1, `1440 档四卡卡底一致（极差 ${spread(bottoms)}px）`);
+  }
   check(!shell.overflow, `${width} 档无页面级横向滚动`);
   check(errors.length === 0, `${width} 档零 console error（实测 ${errors.length}）`);
 }
 
-console.log('\n[check-ui-rules] 控件高度');
+console.log('');
+console.log('[check-ui-rules] 控件高度（按钮 / 选择器 / 弹窗内输入）');
 for (const [width, height, minSolid, minInput] of [
   [1440, 900, 40, 40],
   [390, 844, 44, 44],
 ]) {
   let shell;
+  let dialogShell = null;
   await withPage(width, height, async (page) => {
     await goto(page, '/inspections');
     shell = await readShell(page);
+    // 项目管理的新建弹窗提供可见输入框，用于第三类控件实测
+    await goto(page, '/projects');
+    const trigger = page.locator('.page-header .el-button').first();
+    if ((await trigger.count()) > 0) {
+      await trigger.click();
+      await page.waitForSelector('.el-dialog .el-input__wrapper', { timeout: 6000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      dialogShell = await readShell(page);
+      await page.keyboard.press('Escape');
+    }
   });
   const buttons = shell.solidButtons;
-  const inputs = shell.inputs;
+  const selects = shell.selects;
+  const inputs = dialogShell ? dialogShell.inputs : [];
   check(
     buttons.length > 0 && buttons.every((value) => value >= minSolid),
     `${width} 档实体按钮高度 ≥${minSolid}px（实测 ${buttons.join('/') || '无'}）`,
   );
   check(
+    selects.length > 0 && selects.every((value) => value >= minInput),
+    `${width} 档选择器高度 ≥${minInput}px（实测 ${selects.join('/') || '无'}）`,
+  );
+  check(
     inputs.length > 0 && inputs.every((value) => value >= minInput),
-    `${width} 档输入/选择高度 ≥${minInput}px（实测 ${inputs.join('/') || '无'}）`,
+    `${width} 档输入框高度 ≥${minInput}px（实测 ${inputs.join('/') || '无'}）`,
   );
 }
 
