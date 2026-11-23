@@ -156,7 +156,7 @@
 | 表单提交 R12 `smoke-submit.mjs` | 49 | 49/49 | 49/49 | 49/49 |
 | 合计 | 157 | 157/157 | 157/157 | 157/157 |
 
-- 命令：`SMOKE_BASE=http://127.0.0.1:18071 MOCK_BASE=http://127.0.0.1:18073 node scripts/smoke-req1.mjs --rounds 3 --out reports/tests/req-1-t8-final/smoke-req1.json`（隔离后端 + 隔离靶站，端口由环境注入）。**AI 口径**：该次 JSON 未记录 `ai.enabled`，无法据其判定；运行方读当时 `/api/health` 为 `ai.enabled=false`。脚本现已每轮采集 `ai.enabled`/`ai.provider`，重跑即可自证；另有一组门禁跑以 `AI_ENABLED=true` + `AI_PROVIDER=mock` 执行，两段环境不同，**不得互相替代或混用**。
+- 命令：`SMOKE_BASE=http://127.0.0.1:18071 MOCK_BASE=http://127.0.0.1:18073 node scripts/smoke-req1.mjs --rounds 3 --out reports/tests/req-1-t8-final/smoke-req1.json`（隔离后端 + 隔离靶站，端口由环境注入）。**AI 口径**：该次 JSON 未记录 `ai.enabled`，无法据其判定；运行方读当时 `/api/health` 为 `ai.enabled=false`。脚本现已每轮采集 `ai.enabled`/`ai.provider`（与探活同款重试，避免长跑中的 stale socket 把自证写成 `null`），重跑即可自证；另有一组门禁跑以 `AI_ENABLED=true` + `AI_PROVIDER=mock` 执行，两段环境不同，**不得互相替代或混用**。
 - 结果（**仅下表这组实例数字，非项目级结论**）：该实例 3 轮签名逐轮相同（`visual:40/40:0:0:0|api:32/32:0:10:1|click:36/36:0:6:3|submit:49/49:0:9:0`）；JSON 记 `signatureIdentical=true`、`usableRounds=[1,2,3]`、`blockedRounds=[]`；证据 `reports/tests/req-1-t8-final/smoke-req1.json`（含每轮 `/api/health` 探活与失败断言的断言名+实际值）。
 - **同段反证（与上表并列，不得省略）**：审查方在 `0f21d32` 独立实例执行同一 `--rounds 3` 得 `signatureIdentical=false`（R1 visual 38/40，间歇），故 T8 第 6 项按「未达成（套件级间歇）」登记；详见 A7.3 第 6 条。本节与 A7.2 互相引用，只看一处也不得读成“全绿”。
 - **出处与复现边界（引用时必须照抄）**：上表由 **dev-05 于 19:34 单次聚合**提供（当时脚本版本早于 `a4b0493`，无 `attemptLog`）；审查方在 `0f21d32` 独立实例的复跑结果为 3 轮聚合出现 R1 visual 38/40（`signatureIdentical=false`），另两次单跑 40/40，属间歇（见 A7.3 第 6 条）。dev-04 阶段 A 复跑按套件各 3 轮，同样出现 visual 间歇失败。**下游不得写成“审查方 3 轮全绿”或“本轮全绿”**，上表**不得引用为 T8 第 6 项通过依据**。

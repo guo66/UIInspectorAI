@@ -187,22 +187,38 @@ function runSuite(suite) {
   };
 }
 
-/** 每轮读取 /api/health 的 AI 环境，写进 JSON 以便自证「AI 关闭 / AI mock」（product-02 1020） */
-async function readAiEnv() {
-  try {
-    const res = await fetch(`${SMOKE_BASE}/api/health`, {
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    });
-    const json = await res.json();
-    return {
-      enabled: Boolean(json?.data?.ai?.enabled),
-      provider: json?.data?.ai?.provider ?? null,
-      status: res.status,
-    };
-  } catch (err) {
-    return { enabled: null, provider: null, status: 0, error: String(err?.message ?? err).slice(0, 120) };
+/** 每轮读取 /api/health 的 AI 环境，写进 JSON 以便自证「AI 关闭 / AI mock」（product-02 1020）
+ *  与 probe() 同样重试：长跑中连接复用会偶发 stale socket（首跳 fetch failed），
+ *  单次读取失败会把 aiEnv 写成 null 并让“自证”落空。 */
+async function readAiEnv(attempts = PROBE_ATTEMPTS) {
+  const attemptLog = [];
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const res = await fetch(`${SMOKE_BASE}/api/health`, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      });
+      const json = await res.json();
+      attemptLog.push({ attempt, status: res.status, ok: res.ok });
+      return {
+        enabled: Boolean(json?.data?.ai?.enabled),
+        provider: json?.data?.ai?.provider ?? null,
+        status: res.status,
+        attempts: attempt,
+        attemptLog,
+      };
+    } catch (err) {
+      attemptLog.push({
+        attempt,
+        status: 0,
+        ok: false,
+        error: String(err?.cause?.code ?? err?.name ?? err),
+      });
+      if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 1_500));
+    }
   }
+  const last = attemptLog[attemptLog.length - 1] ?? {};
+  return { enabled: null, provider: null, status: 0, error: last.error, attempts, attemptLog };
 }
 
 const roundResults = [];
