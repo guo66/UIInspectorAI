@@ -189,3 +189,4 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 3. 提交成功反馈只要求任意可见反馈，不校验文案；`explicitError` 关键词匹配可能把“无错误”之类文案判为错误提示（通过可见反馈与状态码交叉判断降低影响）。
 4. 不做请求重放、不做提交后数据核对，不适用于生产数据写入场景；仅允许在靶站或授权测试环境启用。
 5. `route_mismatch` 判定在运行期不可达：步骤在进入执行器前已按 `routePath` 过滤，只有配置期校验会产出该状态；保留为防御性分支，不作为运行期验收项。
+6. `submit_disabled` 运行期分支不可达：写入期校验（`packages/shared/src/enhancement.ts` 中 `submitEnabled=false` 时拒绝 `submit` 步骤，返回 400 `interactionConfig.steps.N.type`）使“有 submit 步骤但未启用”的配置无法通过公开 API 构造，且 `PUT` 只传 `submitEnabled=false` 会按 Schema 默认值清空 `steps`。因此该分支仅由 guard 单测覆盖；T6 验收以“写入期 400 + 无 submit 配置项目运行期零交互日志/零提交请求/零缺陷”为等价判据（2026-11-23 架构师裁定，不涉代码改动；若要允许关闭开关后保留存量步骤，需另立需求修改配置语义与 P1 路由一致性口径）。
