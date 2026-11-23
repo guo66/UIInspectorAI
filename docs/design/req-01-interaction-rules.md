@@ -48,7 +48,7 @@
 | DOM 变化 `domChanged` | `MutationObserver`，监听 `childList`/`characterData`/`attributes` | 忽略点击元素自身及其 3 层内祖先的 `class`/`style`/`aria-pressed` 变化（点击波纹、激活态）；忽略不可见元素（无盒子且无文本变化） |
 | 网络请求 `networkSent` | 采集器请求计数（`resourceType` 为 `xhr`/`fetch`/`document`），点击前后差值 >0 | 静态资源不计；点击前已发出、点击后完成的请求不计 |
 | 路由变化 `routeChanged` | `location.href` 变化；页面内包装 `history.pushState`/`replaceState` 与 `hashchange`/`popstate` 计数 | 仅同页会话内的 URL/历史变化 |
-| 可见反馈 `visibleFeedback` | `role=alert/status`、`aria-live` 区域文本变化；新增可见元素（盒子非零）；可见文本变化 | 与 DOM 变化共用观察器，额外要求可见性；不判断文案语义 |
+| 可见反馈 `visibleFeedback` | `role=alert/status`、`aria-live` 区域文本变化；新增可见元素（盒子非零）；可见文本变化。文本节点按其父元素判可见性；`aria-live`/`role=status`/`role=alert` 区域内的文本变化计入（不要求位于点击元素附近） | 与 DOM 变化共用观察器，额外要求可见性；不判断文案语义 |
 
 判定矩阵：
 
@@ -58,6 +58,8 @@
 | 超时内四类信号全无 | `no-response` | R10，high |
 | 步骤被安全门拒绝/跳过 | `skipped`/`refused` | 无（记录原因） |
 | 点击后路由变化 | `responded`（`routeChanged=true`），并停止本页后续步骤 | 无 |
+
+**路由变化优先于 `expect` 类型**：只要 `routeChanged` 为真即判 `responded`（不论 `expect` 为 `dom`/`visible`/`network`/`any`），因为跳转本身就是最明确的响应；随后停止本页后续步骤。`expect` 只用于在未跳转时选择信号。
 
 R10 输出：`type='click-no-response'`，`severity='high'`，`title` 为“点击无响应：{label 或 selector}”，`selector` 为步骤选择器，`bbox` 取点击元素 bbox（点击前采集），`evidence` 含步骤、信号快照、超时、页面 URL、元素文本（≤120 字符）。单页最多 3 条。
 
@@ -183,3 +185,5 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 2. 信号为启发式：页面用极弱视觉变化（仅 hover 样式）响应点击时可能误判；可在该页移除步骤或改用 `expect` 指定信号。
 3. 提交成功反馈只要求任意可见反馈，不校验文案；`explicitError` 关键词匹配可能把“无错误”之类文案判为错误提示（通过可见反馈与状态码交叉判断降低影响）。
 4. 不做请求重放、不做提交后数据核对，不适用于生产数据写入场景；仅允许在靶站或授权测试环境启用。
+5. `route_mismatch` 判定在运行期不可达：步骤在进入执行器前已按 `routePath` 过滤，只有配置期校验会产出该状态；保留为防御性分支，不作为运行期验收项。
+6. 观察器注入时对 `history.pushState/replaceState` 的包装在 `stop` 后不还原；单次巡检会话内包装层数不超过步骤数（≤5），无功能影响，但同页多次注入会累积包装。
