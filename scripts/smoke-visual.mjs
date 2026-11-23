@@ -252,12 +252,19 @@ try {
 
   /* ------------------------- 3. 未变化页零误报 ------------------------- */
   const lastRound = changedRounds[changedRounds.length - 1];
-  const settingsPage = pageOf(
-    (await req('GET', `/api/inspections/${lastRound.page.inspectionId}`)).json?.data?.pages ?? [],
-    '系统设置',
-  );
+  // 单路由缺页时 pageOf 返回 undefined：此处不得直接取 lastRound.page.inspectionId，
+  // 否则变异 2 第 3 轮缺页会抛 TypeError 并中断后续断言（与「禁 undefined 取值」同一类缺陷）。
+  const lastInspectionId = lastRound?.page?.inspectionId ?? null;
+  const lastPages = lastInspectionId
+    ? ((await req('GET', `/api/inspections/${lastInspectionId}`)).json?.data?.pages ?? [])
+    : [];
+  const settingsPage = pageOf(lastPages, '系统设置');
+  const settingsIssues = lastInspectionId
+    ? ((await req('GET', `/api/issues?inspectionId=${lastInspectionId}&limit=200`)).json?.data ?? [])
+    : [];
   check('未变化页 /settings 无视觉缺陷',
-    issuesOf((await req('GET', `/api/issues?inspectionId=${lastRound.page.inspectionId}&limit=200`)).json?.data ?? [], settingsPage, 'visual-change').length === 0);
+    Boolean(settingsPage) && issuesOf(settingsIssues, settingsPage, 'visual-change').length === 0,
+    pageGuardDetail(lastPages, '系统设置', settingsPage, { inspectionId: lastInspectionId }));
   check('未变化页 visual_diff.suppressed=false',
     settingsPage?.visualDiff?.suppressed === false, settingsPage?.visualDiff);
   check('未变化页 visual_diff.status=compared 且差异为 0',

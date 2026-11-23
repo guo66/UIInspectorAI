@@ -131,6 +131,9 @@
        **单路由缺页不作废整轮**：`pageOf()` 恢复为返回 `undefined`，相关断言带 `pageCount`/`pageFound`/
        `inspectionError` 证据按失败记（缺页可能是采集缺陷，不能洗成“环境无效”移出分母）；巡检
        `status=failed` 但仍有页面时同样按失败记。
+       **取巡检详情的入口同样先判页面存在**：`未变化页 /settings` 一节原直接取 `lastRound.page.inspectionId`，
+       变异 2 第 3 轮缺页时会抛 `TypeError` 并中断后续断言；现改为先判 `page` 存在再取
+       `inspectionId`，缺页按失败记并在 detail 中带 `inspectionId`/`pageCount`/`pageFound`/`inspectionError`。
    (b) **visual 断言一轮未达标（类别未定性）— 1 轮**：调用 1 的 R2，「仅调高 `minClusterPixels` 仍上报
        （由占比条件触发）」失败，`detail = {issues:0, maxClusterPixels:0, minClusterPixels:1000000}` 且 `ratio` 键缺失
        （`undefined` 被 JSON 丢弃），说明该轮内层巡检未取到可比对的页面或 `visualDiff`；该轮 suite 耗时
@@ -142,6 +145,15 @@
    两类均在同实例下一轮恢复 40/40；dev-04 第 5 次调用三轮均 40/40。**审查方独立实例**：3 轮聚合
    出现 R1 visual 38/40（间歇 1/6），两次单跑 40/40，属间歇、未稳定复现，根因未定位；阶段 B 若复现，
    须保留该轮后端日志与巡检 JSON 再定性。
+   **单路由缺页改造后的复跑频次（dev-04 隔离实例）**：后端 `127.0.0.1:18101`、靶站 `127.0.0.1:18103`、
+   新建 `DATA_DIR`/`STORAGE_DIR`、`AI_ENABLED=true`+`AI_PROVIDER=mock`，跑前预热一轮；按 6 次调用统计
+   `smoke-visual.mjs` = **4×40/40 + 1×38/40 + 1×39/40**，即 **2/6 次调用出现 visual 断言失败**：
+   38/40 那次同轮出现 `恢复默认阈值后重新上报 1 条 -> 0` 与
+   `人工覆盖基线后再次巡检 0 条视觉缺陷 -> {"status":"compared","diffPixels":92745}`；39/40 那次仅
+   `恢复默认阈值后重新上报 1 条 -> 0`。同期**未再出现** `Cannot read properties of undefined`，
+   无效轮 0 次、`exit 3` 0 次。结论：崩溃通道已关闭，**visual 抖动未消失**，仍按「未达成（间歇）」登记，
+   根因未定性，不得写作「R9 稳定」或「抖动已修」。证据 `reports/tests/req-1-t8-follow/`（`vis-run{1,2,3}.log`、
+   `aggregate-1r*.log`）。
    另：`smoke-click` 的 `route_unmatched` 两条（34/36、29/36）、`smoke-api-structure` 四条同挂（28/32）
    为引用记录，本轮未重现。
    **引用解耦**：`docs/progress.md` §3 第 691/707 行为 dev-05 19:34 单次聚合的实例内观测，非项目级结论，不得引作 T8 第 6 项通过依据。
