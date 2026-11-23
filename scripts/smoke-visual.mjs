@@ -76,9 +76,10 @@ async function waitInspection(inspectionId) {
 let round = 0;
 
 /**
- * 环境无效（本轮不可用）：语义唯一——仅“本轮页面缺失/返回 0 页面”。
- * 进程以退出码 3 结束，供聚合脚本 smoke-req1 判为无效轮（不计入签名分母）；
- * 抛异常、超时、断言失败一律仍走退出码 1，不得归入 3。
+ * 环境无效（本轮不可用）：语义唯一——仅“本轮巡检返回 0 页面”。
+ * 进程以退出码 3 结束，供聚合脚本 smoke-req1 判为无效轮（不计入签名分母）。
+ * 注意：单路由缺页、断言失败、巡检 status=failed 且仍有页面，一律不走此通道——
+ * 那些是可比对/可归属的结果，若洗成“环境无效”会把真实缺陷移出签名分母。
  */
 class EnvBlocked extends Error {
   constructor(message) {
@@ -87,7 +88,7 @@ class EnvBlocked extends Error {
   }
 }
 
-/** 跑一轮巡检，返回 { progress, pages, issues }；本轮 0 页面时抛 EnvBlocked */
+/** 跑一轮巡检，返回 { progress, pages, issues }；整轮 0 页面时抛 EnvBlocked */
 async function runRound(projectId) {
   round += 1;
   const startedAt = Date.now();
@@ -111,14 +112,19 @@ async function runRound(projectId) {
   return { inspectionId, progress, pages, issues };
 }
 
-const pageOf = (pages, routeName) => {
-  const found = pages.find((p) => p.routeName === routeName);
-  if (!found) {
-    const names = pages.map((p) => p.routeName).join('、') || '无';
-    throw new EnvBlocked(`页面缺失：${routeName}（本轮共 ${pages.length} 页：${names}）`);
-  }
-  return found;
-};
+const pageOf = (pages, routeName) => pages.find((p) => p.routeName === routeName);
+
+/**
+ * 单路由缺页的证据：只记录、不上抛。
+ * 缺页可能是采集缺陷（真实产品问题），按失败记并带到 detail，不得作废整轮。
+ */
+const pageGuardDetail = (pages, routeName, page, extra = {}) => ({
+  ...extra,
+  pageCount: pages.length,
+  pageFound: Boolean(page),
+  inspectionError: page?.error ?? null,
+  ...(page ? {} : { missingRoute: routeName, routes: pages.map((p) => p.routeName) }),
+});
 const issuesOf = (issues, page, type) => issues.filter((i) => i.pageResultId === page?.id && i.type === type);
 
 /** 均值容差内相等：同一机器同一视口要求完全一致 */
@@ -211,19 +217,23 @@ try {
           ratio: page?.visualDiff?.ratio,
         });
 
-      const cropRes = await fetch(`${BASE}/api/files/visual-diff/${page.id}/0`);
+      const cropRes = await fetch(`${BASE}/api/files/visual-diff/${page?.id}/0`);
       const cropBuf = Buffer.from(await cropRes.arrayBuffer());
       check('裁剪图 index=0 返回 200 PNG',
-        cropRes.status === 200
+        Boolean(page)
+          && cropRes.status === 200
           && String(cropRes.headers.get('content-type')).includes('image/png')
           && cropBuf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-          && cropBuf.length > 0, {
+          && cropBuf.length > 0,
+        pageGuardDetail(r.pages, '布局巡检', page, {
           status: cropRes.status,
           type: cropRes.headers.get('content-type'),
           bytes: cropBuf.length,
-        });
-      const badIndex = await req('GET', `/api/files/visual-diff/${page.id}/9`);
-      check('裁剪图序号越界返回 400', badIndex.status === 400, badIndex.status);
+        }));
+      const badIndex = await req('GET', `/api/files/visual-diff/${page?.id}/9`);
+      check('裁剪图序号越界返回 400',
+        Boolean(page) && badIndex.status === 400,
+        pageGuardDetail(r.pages, '布局巡检', page, { status: badIndex.status }));
     }
   }
 
@@ -309,6 +319,9 @@ try {
       visualDiffStatus: clusterOnlyPage?.visualDiff?.status ?? null,
       baselineCreated: clusterOnlyPage?.visualDiff?.status === 'baseline_created',
       diffPixels: clusterOnlyPage?.visualDiff?.diffPixels ?? null,
+      // 页面级采集错误（后端 page_results.error）：无错误时必须显式为 null，
+      // 否则“错误为空”与“没采到”无法区分，该轮失败不可定性。
+      inspectionError: clusterOnlyPage?.error ?? null,
     });
 
   // 两项同时调高才静音
@@ -337,26 +350,36 @@ try {
 
   /* ------------------- 5. 基线来源校验（T2 审查 P3）与人工覆盖 ------------------- */
   const wrongPage = pageOf(rRestored.pages, '系统设置');
-  const crossOverride = await req('POST', `/api/projects/${project.id}/baselines`, {
-    routePath: '/layout',
-    pageResultId: wrongPage.id,
-  });
+  const crossOverride = wrongPage
+    ? await req('POST', `/api/projects/${project.id}/baselines`, {
+      routePath: '/layout',
+      pageResultId: wrongPage.id,
+    })
+    : { status: null, json: null };
   check('跨页截图覆盖基线返回 400 BASELINE_SOURCE_INVALID',
-    crossOverride.status === 400 && crossOverride.json?.error?.code === 'BASELINE_SOURCE_INVALID', {
+    Boolean(wrongPage)
+      && crossOverride.status === 400
+      && crossOverride.json?.error?.code === 'BASELINE_SOURCE_INVALID',
+    pageGuardDetail(rRestored.pages, '系统设置', wrongPage, {
       status: crossOverride.status,
       code: crossOverride.json?.error?.code,
-    });
+    }));
 
-  const override = await req('POST', `/api/projects/${project.id}/baselines`, {
-    routePath: '/layout',
-    pageResultId: restoredPage.id,
-  });
+  const override = restoredPage
+    ? await req('POST', `/api/projects/${project.id}/baselines`, {
+      routePath: '/layout',
+      pageResultId: restoredPage.id,
+    })
+    : { status: null, json: null };
   check('同页截图人工覆盖基线返回 200 且 source=manual',
-    override.status === 200 && override.json?.data?.source === 'manual', {
+    Boolean(restoredPage)
+      && override.status === 200
+      && override.json?.data?.source === 'manual',
+    pageGuardDetail(rRestored.pages, '布局巡检', restoredPage, {
       status: override.status,
       source: override.json?.data?.source,
       error: override.json?.error,
-    });
+    }));
 
   const rAfterOverride = await runRound(project.id);
   const afterOverridePage = pageOf(rAfterOverride.pages, '布局巡检');

@@ -112,7 +112,7 @@
 ### A7.2 聚合回归与单测
 
 - 单测：`npm run test` **177/177**（9 个文件），其中提交判定新增 M1/M2 相关 6 例与 M3 采集契约 2 例（`aria-live="off"` 无条件跳过、反馈区选择器不得收窄；基线 169 例保持通过）。
-- 聚合脚本 `scripts/smoke-req1.mjs`：一次跑通 R9~R12 四套件并做多轮签名比对，命令 `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-req1.mjs --rounds 3`；终跑 3 轮 157/157 全通、签名一致，结果见本文件 A7.4 与 `reports/tests/req-1-t8-final/smoke-req1.json`；旧版脚本的阻断轮与证据缺失记录见 A7.3 第 5 条。
+- 聚合脚本 `scripts/smoke-req1.mjs`：一次跑通 R9~R12 四套件并做多轮签名比对，命令 `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-req1.mjs --rounds 3`。**实例数字（仅 dev-05 19:34 单次聚合的实例内观测，非项目级结论）**：3 轮各 157/157、`signatureIdentical=true`。**同段反证**：审查方在 `0f21d32` 独立实例执行同一命令得 `signatureIdentical=false`（R1 visual 38/40，间歇），因此 T8 第 6 项按「未达成（套件级间歇）」登记，详见 A7.3 第 6 条与 A7.4 的出处说明。**本项不得表述为“3 轮签名一致”**。旧版脚本的阻断轮与证据缺失记录见 A7.3 第 5 条。
 - 既有 8 条规则不回归：`smoke-stage3.mjs` 见 A7.4。
 
 ### A7.3 已知限制（未修复，如实登记）
@@ -122,26 +122,29 @@
 3. **前端展示相关（req#2/#3）**：四类能力在 Web 平台的展示（逐页证据、基线对比图、提交/点击步骤面板）属 req#2 `#6` 与 req#3 范围，**状态为「待 #6」**，本文件不作通过结论。
 4. **靶站机制验证不等同真实系统结论**：R9~R12 的实测均在演示靶站上完成，真实系统只做了接入与单页/8 页巡检（见 req#4 报告）。
 5. **聚合多轮跑的环境阻断记录（2026-11-23 实测）**：终跑前用旧版聚合脚本（无探活、失败只留断言名）在共享实例上出现过两类轮次异常：① 下一轮开始前后端不可达（子脚本 107~137ms 非零退出、探活失败），整轮未跑起来；② 后端探活健康但巡检未产出交互日志，点击套件 29/36。前者按「环境阻断」处理（不计入签名分母、整轮重跑并保留记录）；后者按真失败记（不重试、不标「含重试」）。据此聚合脚本已补：失败断言保留断言名与实际值（`failures[].detail`）、每轮开跑前探活后端与靶站并写入 JSON、阻断轮与可计轮分列。**旧记录中三条 M3 失败只有断言名、无实际值，按「证据缺失」处理，不据此推断原因**；修复后同环境单跑 `smoke-submit` 49/49、终跑 3 轮 157/157 全通（A7.4）。终跑中 R2/R3 的探活依赖 1.5s 重试成功（`attempts=2`），首跳错误码在旧 JSON 中未保留；脚本已改为保留全量 `attemptLog`，重跑会记录首跳错误码与耗时。
-6. **visual 套件的两类失败需分开看待（2026-11-23 dev-04 阶段 A 复跑：5 次调用共 13 轮，3 轮失败，2×R1、1×R2）**：
+6. **visual 套件的两类失败需分开看待（内容 dev-04 / 载体 `a4b0493`；`0f21d32` 仅 `scripts/TEST_INDEX.md` 一行。2026-11-23 dev-04 阶段 A 复跑：5 次调用共 13 轮（3+3+1+3+3），3 轮失败，2×R1、1×R2，分布在第 1/2/4 次调用）**：
    (a) **脚本健壮性（测试侧，已在 `scripts/` 内修）— 2 轮**：巡检某轮返回 0 页面时，`smoke-visual.mjs`
-       对缺失页面直接取 `.id`（原 `:186` 的 `page.id`、`:308` 的 `wrongPage.id`）抛
+       对缺失页面直接取 `.id`（原 `:186` 的 `page.id`、调用 3 的 `wrongPage.id`，抛错位置 `:308:29`）抛
        `Cannot read properties of undefined (reading 'id')`，把环境问题变成脚本异常并中断断言（实测 8/14、29/31）。
-       现改为：`pageOf()` 取不到页面时抛 `EnvBlocked`（文案含页面名与「本轮共 N 页」）；`runRound` 遇
-       `pages.length===0` 直接抛 `EnvBlocked`；进程以 **退出码 3** 结束并打印 `[env-blocked] <原因>`，
-       由聚合脚本判为「无效轮」——**不计入签名分母、单独登记**，不再落到 `undefined` 事后猜。
+       现改为：`runRound` 遇 `pages.length===0` 抛 `EnvBlocked`，进程以 **退出码 3** 结束并打印
+       `[env-blocked] <原因>`，由聚合脚本判为「无效轮」——**不计入签名分母、单独登记**。
+       **单路由缺页不作废整轮**：`pageOf()` 恢复为返回 `undefined`，相关断言带 `pageCount`/`pageFound`/
+       `inspectionError` 证据按失败记（缺页可能是采集缺陷，不能洗成“环境无效”移出分母）；巡检
+       `status=failed` 但仍有页面时同样按失败记。
    (b) **visual 断言一轮未达标（类别未定性）— 1 轮**：调用 1 的 R2，「仅调高 `minClusterPixels` 仍上报
-       （由占比条件触发）」失败，`detail = {issues:0, maxClusterPixels:0}` 且 `ratio` 键缺失
+       （由占比条件触发）」失败，`detail = {issues:0, maxClusterPixels:0, minClusterPixels:1000000}` 且 `ratio` 键缺失
        （`undefined` 被 JSON 丢弃），说明该轮内层巡检未取到可比对的页面或 `visualDiff`；该轮 suite 耗时
        68.1s（前后 73.3s / 71.3s，非超时），同轮探活首跳 `ECONNRESET`、重试后 200。
        **不能据此认定 R9 假阴性**：页面数、`visual_diff.status`、`baseline_created` 当时未保留，
        无法排除「内层巡检该轮未产出页面」。该类断言现已补埋点（`pageCount` / `pageFound` /
-       `visualDiffStatus` / `baselineCreated` / `diffPixels`），再复现即可定性；**在此之前不得写成
-       「R9 漏报」或「R9 稳定」**。
-   两类均在同实例下一轮恢复 40/40；dev-04 第 5 次调用三轮均 40/40。**审查方复核未复现**：
-   在 `0f21d32` 上连跑 2 次单套件 + 1 次聚合，visual 均 40/40，根因未定位；阶段 B 若复现，
+       `visualDiffStatus` / `baselineCreated` / `diffPixels` / `inspectionError`，无错误时显式写 `null`），
+       再复现即可定性；**在此之前不得写成「R9 漏报」或「R9 稳定」**。
+   两类均在同实例下一轮恢复 40/40；dev-04 第 5 次调用三轮均 40/40。**审查方独立实例**：3 轮聚合
+   出现 R1 visual 38/40（间歇 1/6），两次单跑 40/40，属间歇、未稳定复现，根因未定位；阶段 B 若复现，
    须保留该轮后端日志与巡检 JSON 再定性。
    另：`smoke-click` 的 `route_unmatched` 两条（34/36、29/36）、`smoke-api-structure` 四条同挂（28/32）
    为引用记录，本轮未重现。
+   **引用解耦**：`docs/progress.md` §3 第 691/707 行为 dev-05 19:34 单次聚合的实例内观测，非项目级结论，不得引作 T8 第 6 项通过依据。
 
 ### A7.4 全量脚本终跑
 
@@ -153,9 +156,10 @@
 | 表单提交 R12 `smoke-submit.mjs` | 49 | 49/49 | 49/49 | 49/49 |
 | 合计 | 157 | 157/157 | 157/157 | 157/157 |
 
-- 命令：`SMOKE_BASE=http://127.0.0.1:18071 MOCK_BASE=http://127.0.0.1:18073 node scripts/smoke-req1.mjs --rounds 3 --out reports/tests/req-1-t8-final/smoke-req1.json`（隔离后端 + 隔离靶站，端口由环境注入；AI 环境为 `AI_ENABLED=true` + `AI_PROVIDER=mock`，即**开启 AI 并使用 mock 提供方**，不是“AI 关闭”。该次 JSON 生成时脚本尚未记录 `ai.enabled` 字段，现已在 `smoke-req1.mjs` 中补采，重跑即可自证）。
-- 结果：3 轮签名完全一致（`visual:40/40:0:0:0|api:32/32:0:10:1|click:36/36:0:6:3|submit:49/49:0:9:0`）；JSON 记 `signatureIdentical=true`、`usableRounds=[1,2,3]`、`blockedRounds=[]`；证据 `reports/tests/req-1-t8-final/smoke-req1.json`（含每轮 `/api/health` 探活与失败断言的断言名+实际值）。
-- **出处与复现边界（引用时必须照抄）**：上表 3 轮一致由 **dev-05 于 19:34 单次聚合**提供（当时脚本版本早于 `a4b0493`，无 `attemptLog`）；审查方在 `0f21d32` 复核为 **1 轮 157/157**（`--rounds 1`，`signatureIdentical=true`、`blockedRounds=0`、exit 0）。**下游不得写成“审查方 3 轮全绿”**。dev-04 阶段 A 复跑改为按套件各 3 轮（每轮 157/157），并出现 visual 间歇失败（见 A7.3 第 6 条），故上表**不得引用为“本轮全绿”依据**。
+- 命令：`SMOKE_BASE=http://127.0.0.1:18071 MOCK_BASE=http://127.0.0.1:18073 node scripts/smoke-req1.mjs --rounds 3 --out reports/tests/req-1-t8-final/smoke-req1.json`（隔离后端 + 隔离靶站，端口由环境注入）。**AI 口径**：该次 JSON 未记录 `ai.enabled`，无法据其判定；运行方读当时 `/api/health` 为 `ai.enabled=false`。脚本现已每轮采集 `ai.enabled`/`ai.provider`，重跑即可自证；另有一组门禁跑以 `AI_ENABLED=true` + `AI_PROVIDER=mock` 执行，两段环境不同，**不得互相替代或混用**。
+- 结果（**仅下表这组实例数字，非项目级结论**）：该实例 3 轮签名逐轮相同（`visual:40/40:0:0:0|api:32/32:0:10:1|click:36/36:0:6:3|submit:49/49:0:9:0`）；JSON 记 `signatureIdentical=true`、`usableRounds=[1,2,3]`、`blockedRounds=[]`；证据 `reports/tests/req-1-t8-final/smoke-req1.json`（含每轮 `/api/health` 探活与失败断言的断言名+实际值）。
+- **同段反证（与上表并列，不得省略）**：审查方在 `0f21d32` 独立实例执行同一 `--rounds 3` 得 `signatureIdentical=false`（R1 visual 38/40，间歇），故 T8 第 6 项按「未达成（套件级间歇）」登记；详见 A7.3 第 6 条。本节与 A7.2 互相引用，只看一处也不得读成“全绿”。
+- **出处与复现边界（引用时必须照抄）**：上表由 **dev-05 于 19:34 单次聚合**提供（当时脚本版本早于 `a4b0493`，无 `attemptLog`）；审查方在 `0f21d32` 独立实例的复跑结果为 3 轮聚合出现 R1 visual 38/40（`signatureIdentical=false`），另两次单跑 40/40，属间歇（见 A7.3 第 6 条）。dev-04 阶段 A 复跑按套件各 3 轮，同样出现 visual 间歇失败。**下游不得写成“审查方 3 轮全绿”或“本轮全绿”**，上表**不得引用为 T8 第 6 项通过依据**。
 - 探活记录（如实）：R1 首次即 200（25ms）；**R2/R3 首次探活失败、1.5s 后重试成功（200，3ms/2ms）**，`attempts=1/2/2`，靶站三次均首跳 200。R2/R3 的签名因此依赖探活重试；首跳错误码在原 JSON 中未保留（旧 `probe()` 成功即返回、丢弃首跳信息），脚本已改为返回 `attemptLog` 全量，重跑会记录首跳错误码与耗时。
 - 环境准备：终跑前后端以新数据目录重启（`DATA_DIR` 指向隔离目录），未观察到进程退出或端口占用；靶站以同实例重载 `seed/mock-site/server.mjs` 以服务新增 `/p5` 页。
 
