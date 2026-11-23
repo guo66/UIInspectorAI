@@ -48,7 +48,7 @@
 | DOM 变化 `domChanged` | `MutationObserver`，监听 `childList`/`characterData`/`attributes` | 忽略点击元素自身及其 3 层内祖先的 `class`/`style`/`aria-pressed` 变化（点击波纹、激活态）；忽略不可见元素（无盒子且无文本变化） |
 | 网络请求 `networkSent` | 采集器请求计数（`resourceType` 为 `xhr`/`fetch`/`document`），点击前后差值 >0 | 静态资源不计；点击前已发出、点击后完成的请求不计 |
 | 路由变化 `routeChanged` | `location.href` 变化；页面内包装 `history.pushState`/`replaceState` 与 `hashchange`/`popstate` 计数 | 仅同页会话内的 URL/历史变化 |
-| 可见反馈 `visibleFeedback` | ① `aria-live`/`role=status`/`role=alert` 区域内的文本变化（`textContent` 等文本节点按父元素判可见性，不要求靠近点击元素）；② `nearTarget` 范围内的可见文本/元素变化；③ 新增可见节点（盒子非零）。**不把页面任意位置的可见文本变化计入**，避免无关文本变动造成假 `responded` | 与 DOM 变化共用观察器，额外要求可见性；不判断文案语义 |
+| 可见反馈 `visibleFeedback` | ① `aria-live`/`role=status`/`role=alert` 区域内的文本变化（`aria-live="off"` 的区域不计入；`textContent` 等文本节点按父元素判可见性，不要求靠近点击元素）；② `nearTarget` 范围内的可见文本/元素变化；③ 新增可见节点（盒子非零）。**不把页面任意位置的可见文本变化计入**，避免无关文本变动造成假 `responded` | 与 DOM 变化共用观察器，额外要求可见性；不判断文案语义 |
 
 包装的 `history` 方法在步骤结束（`stop()`）时按逆序还原，且仅当当前 `history[name]` 仍是本步写入的包装时才替换，同页多步不会累积包装层；还原逻辑位于 `apps/server/src/modules/interaction/executor.ts`，由 `smoke-click` 的 `#btn-route` + `expect=dom` 用例覆盖。
 
@@ -193,3 +193,7 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 
 7. **整页表单提交（无 xhr 导航）不在 S1–S7 判定范围内**：`document` 类型请求 / main-frame 导航发生时不判 `no-request`，也不判 `request-failed`，而是把该步记为 `outcome=unobservable`（reason=`navigation_after_submit`），**不产生 R12 缺陷**；submit 事实里必须记 `navigation=true`。原因：整页提交的响应状态与页面反馈在导航后不可观测，判 `no-request` 属假阳性（2026-11-23 T6 审查 P1 裁定，本轮修，不归 T8）。
 8. **R12 归类的两条零误报要求**（同轮修）：① `S7 request-failed` 只认**与提交步骤对应的请求**（点击后同源、同表单 action 或与提交步骤在同一窗口内由点击触发的 xhr/fetch），窗口内无关的失败请求不得抢占 S7；② `S3/S5` 的可见反馈必须基于**变化**（提交前后文本/节点差异），页面静态存在 `role=status`/`aria-live` 文案（如"上次保存成功"）不得判为成功反馈。
+
+9. **上条 ① 的选择顺序**：窗口内先取同源 xhr/fetch 且方法为写（POST/PUT/PATCH/DELETE）的**首个**请求作为提交请求；只有窗口内不存在写方法成功响应时，才降级取失败响应判 `request-failed`。据此「成功写请求 + 同窗口无关失败请求」判 `ok`，不产生缺陷。
+
+10. **`aria-live="off"` 区域不算反馈区**：该取值表示不播报，其文本变化不计入 `visibleFeedback`、`feedback.kind` 与 `explicitError`。上条第 ② 项与 §6 可见反馈表中「`aria-live` 区域内文本变化」均按此限定执行（2026-11-23 T6 返修 P2）。
