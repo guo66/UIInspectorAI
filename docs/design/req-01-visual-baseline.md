@@ -131,7 +131,7 @@ interface VisualDiffResult {
 2. 切换到变体 2 再巡检：出现 1 条 `visual-change`，`bbox` 非空、`cropIndex=0` 的裁剪图 HTTP 200 且为 PNG、`ratio ≥ threshold`。
 3. 保持变体 2 连续 3 轮巡检：每轮 1 条，`ratio` 差值与 `diffPixels` 完全一致（同一机器、同一视口）。
 4. 未变化页面（`/settings`）：0 条视觉缺陷，`suppressed=false`。
-5. 阈值调大（如 0.9）后同一变化不再上报；恢复默认后重新上报。
+5. 阈值与聚类下限同时调高（`threshold=0.9` 且 `minClusterPixels=1e6`）后同一变化不再上报；单独调高其一、另一条件仍满足时仍应上报（§4 的 OR 语义）；恢复默认后重新上报。
 6. 人工覆盖基线后，再次巡检 0 条视觉缺陷（基线已对齐当前布局）。
 7. 有静态布局缺陷的页面（`/orders` 水平溢出）不出现视觉缺陷，`suppressedBy` 含对应规则 ID。
 8. 默认开启不得掩盖真实误报：既有 `smoke-stage3` / `stability-3x` 如因视觉新增真实误报，按缺陷在 T3 或 T8 内修复，不得以关闭开关通过；仅当页面含不可控动态内容且非本轮验收范围时，才允许临时以 `VISUAL_COMPARE_ENABLED=false` 运行旧脚本，并在 `scripts/TEST_INDEX.md` 与交付记录注明原因与覆盖范围。
