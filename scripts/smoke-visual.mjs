@@ -2,16 +2,16 @@
 // 用法：SMOKE_BASE=http://<后端地址> MOCK_BASE=http://<靶站地址> node scripts/smoke-visual.mjs
 //   - SMOKE_BASE  必填，后端根地址（如本轮工作区 http://127.0.0.1:18001）
 //   - MOCK_BASE   必填，靶站根地址（需支持 GET/POST /api/mock/layout 切换变体）
-// 断言覆盖设计 §7 的 8 项 + T2 审查 P3 裁定的基线来源校验：
+// 断言覆盖设计 §7 的 8 项 + T2 审查 P3 裁定的基线来源校验 + §4 OR 判定语义：
 //   1 变体 1 首次巡检建立基线、无视觉缺陷
 //   2 切变体 2 后输出 1 条 visual-change，含 bbox / ratio / 裁剪图 200 PNG
 //   3 变体 2 连续 3 轮 diffPixels 与 ratio 完全一致
 //   4 未变化页 /settings 0 条视觉缺陷且 suppressed=false
-//   5 两项判定条件同时调高后不上报，恢复默认后重新上报
+//   5 判定条件可配置（§4 两条件为 OR）：仅调高 threshold、仅调高 minClusterPixels
+//     各自仍上报，两项同时调高才静音，恢复默认后重新上报
 //   6 人工覆盖基线后再次巡检 0 条
 //   7 /orders（水平溢出）不出现视觉缺陷，suppressedBy 含 R2
-//   8 关闭比对仅作为降级手段（由 VISUAL_COMPARE_ENABLED / visualConfig.enabled 控制，本脚本不切换
-//     全局开关，改为校验项目级 enabled=false 时写入 skipped/disabled 且零缺陷）
+//   8 关闭比对仅作为降级手段：项目级 enabled=false 写入 skipped/disabled 且零缺陷
 //   9 跨页截图覆盖基线返回 400 BASELINE_SOURCE_INVALID，同页覆盖返回 200
 import { randomUUID } from 'node:crypto';
 
@@ -225,19 +225,72 @@ try {
   check('未变化页 visual_diff.status=compared 且差异为 0',
     settingsPage?.visualDiff?.status === 'compared' && settingsPage?.visualDiff?.diffPixels === 0, settingsPage?.visualDiff);
 
-  /* ------------------- 4. 判定条件可配置：调高不上报，恢复后上报 ------------------- */
-  // 判定为“占比达阈值 或 最大聚类像素达阈值”，大范围布局变化需两项同时调高才完全静音
+  /* ------------------- 4. 判定条件可配置（设计 §4 OR 语义） ------------------- */
+  // 两条件为 OR：单独调高任一条件都不能静音，必须两项同时调高
+  const thresholdOnly = await req('PUT', `/api/projects/${project.id}`, {
+    visualConfig: { threshold: 0.9, minClusterPixels: 300 },
+  });
+  check('仅调高 threshold（0.9，聚类下限仍 300）写入成功',
+    thresholdOnly.status === 200
+      && thresholdOnly.json?.data?.visualConfig?.threshold === 0.9
+      && thresholdOnly.json?.data?.visualConfig?.minClusterPixels === 300, thresholdOnly.status);
+  const rThresholdOnly = await runRound(project.id);
+  const thresholdOnlyPage = pageOf(rThresholdOnly.pages, '布局巡检');
+  const thresholdOnlyIssues = issuesOf(rThresholdOnly.issues, thresholdOnlyPage, 'visual-change');
+  const thresholdOnlyDetail = thresholdOnlyIssues[0]
+    ? (await req('GET', `/api/issues/${thresholdOnlyIssues[0].id}`)).json?.data ?? {}
+    : {};
+  const thresholdOnlyClusters = thresholdOnlyDetail.evidence?.clusters ?? [];
+  const thresholdOnlyMaxCluster = thresholdOnlyClusters.reduce((max, c) => Math.max(max, c.pixels ?? 0), 0);
+  check('仅调高 threshold 时同一变化仍上报（由最大聚类条件触发）',
+    thresholdOnlyIssues.length === 1
+      && (thresholdOnlyPage?.visualDiff?.ratio ?? 1) < 0.9
+      && thresholdOnlyMaxCluster >= 300, {
+      issues: thresholdOnlyIssues.length,
+      ratio: thresholdOnlyPage?.visualDiff?.ratio,
+      threshold: 0.9,
+      maxClusterPixels: thresholdOnlyMaxCluster,
+    });
+
+  const clusterOnly = await req('PUT', `/api/projects/${project.id}`, {
+    visualConfig: { threshold: 0.005, minClusterPixels: 1000000 },
+  });
+  check('仅调高 minClusterPixels（1e6，阈值仍 0.005）写入成功',
+    clusterOnly.status === 200
+      && clusterOnly.json?.data?.visualConfig?.minClusterPixels === 1000000
+      && clusterOnly.json?.data?.visualConfig?.threshold === 0.005, clusterOnly.status);
+  const rClusterOnly = await runRound(project.id);
+  const clusterOnlyPage = pageOf(rClusterOnly.pages, '布局巡检');
+  const clusterOnlyIssues = issuesOf(rClusterOnly.issues, clusterOnlyPage, 'visual-change');
+  const clusterOnlyDetail = clusterOnlyIssues[0]
+    ? (await req('GET', `/api/issues/${clusterOnlyIssues[0].id}`)).json?.data ?? {}
+    : {};
+  const clusterOnlyClusters = clusterOnlyDetail.evidence?.clusters ?? [];
+  const clusterOnlyMaxCluster = clusterOnlyClusters.reduce((max, c) => Math.max(max, c.pixels ?? 0), 0);
+  check('仅调高 minClusterPixels 时同一变化仍上报（由占比条件触发）',
+    clusterOnlyIssues.length === 1
+      && (clusterOnlyPage?.visualDiff?.ratio ?? 0) >= 0.005
+      && clusterOnlyMaxCluster < 1000000, {
+      issues: clusterOnlyIssues.length,
+      ratio: clusterOnlyPage?.visualDiff?.ratio,
+      maxClusterPixels: clusterOnlyMaxCluster,
+      minClusterPixels: 1000000,
+    });
+
+  // 两项同时调高才静音
   const muted = await req('PUT', `/api/projects/${project.id}`, {
     visualConfig: { threshold: 0.9, minClusterPixels: 1000000 },
   });
-  check('写入高阈值视觉配置返回 200', muted.status === 200 && muted.json?.data?.visualConfig?.threshold === 0.9, muted.status);
+  check('写入两项同时调高的视觉配置返回 200', muted.status === 200
+    && muted.json?.data?.visualConfig?.threshold === 0.9
+    && muted.json?.data?.visualConfig?.minClusterPixels === 1000000, muted.status);
   const rMuted = await runRound(project.id);
   const mutedPage = pageOf(rMuted.pages, '布局巡检');
-  check('阈值调高后同一变化不上报', issuesOf(rMuted.issues, mutedPage, 'visual-change').length === 0, {
+  check('两项同时调高后同一变化不上报', issuesOf(rMuted.issues, mutedPage, 'visual-change').length === 0, {
     issues: issuesOf(rMuted.issues, mutedPage, 'visual-change').length,
     diffPixels: mutedPage?.visualDiff?.diffPixels,
   });
-  check('高阈值轮次仍完成比对（measurement 未跳过）', mutedPage?.visualDiff?.status === 'compared', mutedPage?.visualDiff?.status);
+  check('静音轮次仍完成比对（measurement 未跳过）', mutedPage?.visualDiff?.status === 'compared', mutedPage?.visualDiff?.status);
 
   const restored = await req('PUT', `/api/projects/${project.id}`, {
     visualConfig: { threshold: 0.005, minClusterPixels: 300 },
