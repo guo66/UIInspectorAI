@@ -168,7 +168,7 @@ req#2 的 `#9`/`#10` 曾在 2026-11-23 11:48 被引擎绕过前置保护提前�
 | 配色 | 底色 `--uiai-<语义>-bg`、文字 `--uiai-<语义>`、边框 `--uiai-<语义>-border`；禁止高饱和实底反白与白底描边 |
 | 实现位置 | `styles.css` 的 `.el-tag.el-tag--<语义>` 组一次性声明，覆盖 Element Plus 的 `dark`／`plain` 变体；约束落在**计算样式**，模板 `effect` 属性不构成约束（见下「模板 effect 口径」）；改布局与结构不在本口径内 |
 | 门禁 | `check-ui-rules.mjs` 第 ⑦ 组：`/inspections`、`/issues`、`/reports/<巡检ID>` 每个可见标签的底色／文字／边框须等于令牌值，任一处偏离即不通过 |
-| 证据 | `reports/tests/req-3-ui-continuation/after/` 九张（三页 × 1440/768/390，`ddbfa0d` 批次；`issues`／`projects` 六张由 `after/tag-tone/` 迁入，校验清单 `after/SHA256-R2-ddbfa0d.txt` 9/9 OK）；`after/tag-tone/` 五张（#14 三页：report-list 三档 + report 1440 + inspection-detail 1440）；旧批 7 张归档 `after/superseded-cc113e1/`（`SHA256-cc113e1.txt` 7/7 OK） |
+| 证据 | `reports/tests/req-3-ui-continuation/after/` 九张（三页 × 1440/768/390，`ddbfa0d` 批次，校验清单 `after/SHA256-R2-ddbfa0d.txt` 9/9 OK；其中 `issues-1440` + `projects` 三档共 **4 张**由 `after/tag-tone/` 迁入，`issues` 768/390 沿用 13:53 采集文件，与 `ddbfa0d` 批次字节相同——`1b8100bf…`／`1385947…` 均在 9/9 清单内）；`after/tag-tone/` 五张（#14 三页：report-list 三档 + report 1440 + inspection-detail 1440）；旧批 7 张归档 `after/superseded-cc113e1/`（`SHA256-cc113e1.txt` 7/7 OK） |
 
 提交随 `#13` 返修链，不另建任务；审查按上表逐类标签复核，含异常列表页严重度列。
 
