@@ -19,7 +19,7 @@
 
 | # | 事实 | 证据（2026-11-23 实测） |
 | --- | --- | --- |
-| F1 | 真实系统可达 | `curl http://192.168.2.81:8000/` → 200，0.14s；`/login` → 200，0.065s |
+| F1 | 原环境服务可达，但**登录流程阻塞** | `curl http://192.168.2.81:8000/` → 200，0.14s；`/login` → 200，0.065s。登录卡在「选机构」步骤（无可选机构值），单页复跑无法完成 → 已由用户 2026-11-23 13:23 给出新内网测试环境，处置见附录 B |
 | F2 | 8 页路由均为 hash 路由，实际地址 `/login#<path>` | 前端路由清单由 `umi.js` 静态解析，82 条，`reports/research/2026-11-23-real-system-routes.md` |
 | F3 | **8 页项目已存在且已配齐**，无需新建 | 平台库 `data/inspector.db` 项目 `dd5a67d8-653e-43b6-a9d4-9291b13de7a4`（2026-11-11 创建），`routes` 字段含全部 8 页；`data-eval/inspector.db` 同记录 |
 | F4 | 现有巡检从未跑满 8 页 | 该项目 2 次巡检 `total_pages=1`（均为「工作台」，success / 0 异常），8 页全量属首次执行 |
@@ -34,7 +34,7 @@
 
 | # | 假设 | 验证方式（T1 预检） | 不成立时处置 |
 | --- | --- | --- | --- |
-| A1 | 单浏览器上下文连续 load 8 个 hash 地址，登录态与「2.5.1机构」选择在整页 reload 后保持 | 逐页 `goto` 后断言 `successSelector` 文本与表格行数 > 0 | 每页前重放 `postLoginClicks`（机构选择 + 确认），记录为必要登录步骤；仍失败则该页判不可达并替换 |
+| A1 | 单浏览器上下文连续 load 8 个 hash 地址，登录态与机构选择（`REAL_ORG` 指定的机构）在整页 reload 后保持 | 在新环境（附录 B）逐页 `goto` 后断言 `successSelector` 文本与表格行数 > 0 | 每页前重放 `postLoginClicks`（机构选择 + 确认），记录为必要登录步骤；仍失败则该页判不可达并替换。原环境已在选机构步骤阻塞，预检与实跑一律在新环境执行 |
 | A2 | 8 页对当前测试身份可见（菜单权限内） | 逐页取 `domSummary.title` 与首屏表格行数 | 记录「权限不可见」，按 §6.3 替换候选补齐到 ≥6 页 |
 | A3 | 真实系统噪声（第三方脚本报错、必现 `favicon` 404、埋点失败）不会占满规则命中 | 预检同时导出 `consoleLog`/`networkLog` 原始条目分类 | 命中按 §6.4 分诊，噪声类计入「误报/噪声」基准，不改规则（本轮不调规则主线） |
 | A4 | 登录流程两次点击（选机构、确认）的请求为会话/机构切换，不写业务数据 | 预检时抓取这两次点击触发的请求方法与路径 | 若为业务写请求，立即停止并在话题升级，交项目负责人决定是否继续 |
@@ -57,7 +57,7 @@
 | 项 | 裁定 |
 | --- | --- |
 | 存储 | 使用平台已有的加密项目凭据（F5），不新增凭据文件、不向用户另索凭据 |
-| 脚本 | `scripts/smoke-real-system.mjs` 当前在源码中硬编码该账号与密码字面量（首次导入提交 `96069f7` 即存在）。T1 必须改为从环境变量读取（`SMOKE_USER`/`SMOKE_PASS`），缺失即报错退出，禁止内置默认值 |
+| 脚本 | `scripts/smoke-real-system.mjs` 当前在源码中硬编码该账号与密码字面量（首次导入提交 `96069f7` 即存在）。T1 必须改为从环境变量读取（`REAL_USER`/`REAL_PASS`，地址取 `REAL_BASE`），缺失即报错退出，禁止内置默认值；脚本报告与日志不得回显取值 |
 | 仓库/文档/报告 | 不得出现账号明文、Cookie、Token、`password_enc` 密文片段 |
 | 已知限制 | 明文已存在于初始导入提交 `96069f7` 的历史中。改写共享历史需项目授权，本轮不做。**是否轮换该测试账号密码由用户决定**，架构师在报告中登记为遗留风险 |
 | 运行环境 | `.env`（含 `CONFIG_SECRET`、`AI_API_KEY`）已在 `.gitignore`；文档只引用变量名，不记录取值。`CONFIG_SECRET` 若为默认值 `dev-insecure-...`，T1 须在交付记录中标注「开发默认密钥，不得用于生产」 |
@@ -193,9 +193,9 @@ R1/R2 由同一执行者承接（凭据、环境与预检结论不交接）。de
 
 ### A.1 `#R1` R1 凭据外置、8 页配置复核与逐页只读预检
 
-- **description**：移除 `scripts/smoke-real-system.mjs` 中的账号密码明文，改为 `SMOKE_USER`/`SMOKE_PASS` 环境变量注入，缺失即报错退出；复核项目 `dd5a67d8-653e-43b6-a9d4-9291b13de7a4` 的 8 页路由配置与真实路由清单一致（`/login#<path>`）；逐页只读预检 8 页，产出可达性表、登录期请求清单（选机构/确认两次点击的请求方法与路径）、每页敏感列选择器草案，写入 `scripts/mask-rules/real-system.json`；确认该项目 `interactionConfig.steps` 为空、`submitEnabled=false`、`aiEnabled=false`。不启动业务写操作。交付：`reports/tests/req-4-real-system-baseline/EVIDENCE.md` 的「R1 预检」章节 + `evidence/` 原始输出。
+- **description**：移除 `scripts/smoke-real-system.mjs` 中的账号密码字面量，改为 `REAL_USER`/`REAL_PASS`/`REAL_BASE`/`REAL_ORG` 环境变量注入，缺失即报错退出；目标环境为附录 B 的内网测试环境（HTTPS 8443），先落地三项连带：`.env` 的 `ALLOWED_HOSTS` 追加新主机名、项目 `dd5a67d8-653e-43b6-a9d4-9291b13de7a4` 切换 `baseUrl` 与机构配置、HTTPS 自签证书处理（`ignoreHTTPSErrors` 或 `NODE_EXTRA_CA_CERTS`）；复核 8 页路由配置与真实路由清单一致（`/login#<path>`），不重建 routes；逐页只读预检 8 页，产出可达性表、登录期请求清单（选机构/确认两次点击的请求方法与路径）、每页敏感列选择器草案，写入 `scripts/mask-rules/real-system.json`；确认该项目 `interactionConfig.steps` 为空、`submitEnabled=false`、`aiEnabled=false`。不启动业务写操作。交付：`reports/tests/req-4-real-system-baseline/EVIDENCE.md` 的「R1 预检」章节 + `evidence/` 原始输出。
 - **design_basis**：`docs/design/req-04-real-system-baseline.md` §2（F3/F5/F8）、§3（A1–A5）、§4、§5.1、§6.3。
-- **acceptance_criteria**：1) 仓库内 `grep -n "15808232526\|X12345678" scripts/` 无命中，脚本在缺少 `SMOKE_USER`/`SMOKE_PASS` 时以非零码退出；2) 8 页逐页预检表齐全（可达/不可达、标题、首屏行数、失败原因）；3) 登录两次点击的请求方法与路径有记录，且不含业务写请求，或已升级；4) 遮罩规则文件存在且每页至少 1 条选择器，对可达页验证命中数 > 0；5) 交互与接口断言配置确认为空（附 API 读取结果）；6) `scripts/TEST_INDEX.md` 登记新命令与环境变量。
+- **acceptance_criteria**：1) 真实系统脚本无凭据字面量（`grep -nE 'username: *[^,)]|password: *[^,)]' scripts/smoke-real-system.mjs scripts/rerun-real-system.mjs` 无命中；模拟靶站脚本不受此限），且缺少 `REAL_USER`/`REAL_PASS` 时以非零码退出；2) 8 页逐页预检表齐全（可达/不可达、标题、首屏行数、失败原因）；3) 登录两次点击的请求方法与路径有记录，且不含业务写请求，或已升级；4) 遮罩规则文件存在且每页至少 1 条选择器，对可达页验证命中数 > 0；5) 交互与接口断言配置确认为空（附 API 读取结果）；6) `ALLOWED_HOSTS`、`baseUrl`、`REAL_ORG` 三项连带落地并有读取证据（`/api/health` 的 `allowedHosts` 与项目 API 返回）；7) `scripts/TEST_INDEX.md` 登记新命令与环境变量。
 - **prerequisites**：`[]`
 - **next_bot**：dev-05
 
@@ -207,7 +207,9 @@ R1/R2 由同一执行者承接（凭据、环境与预检结论不交接）。de
 - **prerequisites**：`["#R1"]`
 - **next_bot**：dev-05
 
-## 10 环境变更与连带项（2026-11-23 13:23 用户提供新测试环境）
+## 附录 B 环境变更与连带项（2026-11-23 13:23 用户提供新测试环境）
+
+> 本节在附录 A 之后追加，编号独立于正文；正文 §2 F1 与 §3 A1 引用本节。
 
 原环境 `http://192.168.2.81:8000` 的登录卡在「选机构」步骤（无可选机构值），单页复跑无法完成。用户 2026-11-23 13:23 给出新测试环境：
 
