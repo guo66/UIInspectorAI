@@ -52,6 +52,10 @@
   --uiai-chart-low: #9aa1ab;
 
   --uiai-chart-grid: #eaecf0;
+
+  /* 进度条轨道与骨架底色（中性轨） */
+  --uiai-track: #f0f2f5;
+  --uiai-scrollbar: #d0d5dd;
   /* 顶栏等需要叠加模糊的半透明表面 */
   --uiai-surface-translucent: rgba(255, 255, 255, 0.88);
   --uiai-focus-ring: 0 0 0 3px rgba(46, 74, 107, 0.18);
@@ -412,7 +416,7 @@ a:hover {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d0d5dd;
+  background: var(--uiai-scrollbar);
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: content-box;
@@ -649,7 +653,7 @@ a:hover {
 
 /* 进度：8px 高、主色、全圆角 */
 .el-progress-bar__outer {
-  background: #f0f2f5;
+  background: var(--uiai-track);
   border-radius: var(--uiai-radius-round);
 }
 
@@ -740,7 +744,7 @@ a:hover {
 
 /* 骨架屏：中性灰阶，与 LoadingState 一致 */
 .el-skeleton {
-  --el-skeleton-color: #f0f2f5;
+  --el-skeleton-color: var(--uiai-track);
   --el-skeleton-to-color: #e4e7ec;
 }
 
@@ -775,4 +779,179 @@ a:hover {
   --uiai-text-secondary: var(--uiai-text-2);
   --uiai-text-tertiary: var(--uiai-text-3);
   --uiai-radius: var(--uiai-radius-md);
+}
+
+/* ======================= 列表页（T2：项目管理 / 巡检任务 / 异常列表） =======================
+   列表页布局序列：页头（标题+描述+主操作）→ 工具条（卡片首行，右对齐）→ 表格 → 分页。
+   以下类只引用令牌，页面内不再写字面颜色与间距。 */
+
+/* 工具条：位于表格卡片首行，左为计数说明，右为筛选与操作 */
+.table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--uiai-space-3);
+  min-height: 64px;
+  padding: var(--uiai-space-3) var(--uiai-space-5);
+  border-bottom: 1px solid var(--uiai-border-soft);
+}
+
+.table-toolbar__meta {
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.table-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--uiai-space-2);
+  margin-left: auto;
+}
+
+/* 长文本截断：配合 title 属性提供完整内容 */
+.truncate {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 严重度：色点 + 文字，图形不单独承担语义 */
+.severity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--uiai-space-2);
+  font: var(--uiai-font-body);
+  color: var(--uiai-text);
+}
+
+.severity__dot {
+  flex: none;
+  width: var(--uiai-space-2);
+  height: var(--uiai-space-2);
+  border-radius: var(--uiai-radius-round);
+  background: var(--uiai-text-disabled);
+}
+
+.severity--high .severity__dot {
+  background: var(--uiai-danger);
+}
+
+.severity--medium .severity__dot {
+  background: var(--uiai-warning);
+}
+
+.severity--low .severity__dot {
+  background: var(--uiai-text-disabled);
+}
+
+/* 页面通过率：数字 + 细进度条 */
+.pass-rate {
+  display: flex;
+  align-items: center;
+  gap: var(--uiai-space-2);
+}
+
+.pass-rate__track {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: var(--uiai-space-1);
+  overflow: hidden;
+  border-radius: var(--uiai-radius-round);
+  background: var(--uiai-track);
+}
+
+.pass-rate__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--uiai-radius-round);
+  background: var(--uiai-primary);
+}
+
+.pass-rate__fill--partial {
+  background: var(--uiai-warning);
+}
+
+.pass-rate__fill--none {
+  background: var(--uiai-danger);
+}
+
+.pass-rate__text {
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表格内三态容器 */
+.table-state {
+  padding: var(--uiai-space-4) 0;
+}
+
+/* 进度卡：状态标签 + 计数 + 当前页，下方 8px 进度条 */
+.progress-card {
+  padding: var(--uiai-space-5);
+}
+
+.progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--uiai-space-3);
+  margin-bottom: var(--uiai-space-3);
+}
+
+.progress-head__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uiai-space-2) var(--uiai-space-3);
+}
+
+.progress-count,
+.progress-current {
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 抽屉分段：段标题 16px，段间 24px */
+.drawer-section + .drawer-section {
+  margin-top: var(--uiai-space-5);
+  padding-top: var(--uiai-space-5);
+  border-top: 1px solid var(--uiai-border-soft);
+}
+
+.drawer-section__title {
+  margin: 0 0 var(--uiai-space-3);
+  font: var(--uiai-font-title);
+  color: var(--uiai-text);
+}
+
+/* 表单分段：16px 小标题分隔基础信息与登录配置 */
+.form-section + .form-section {
+  margin-top: var(--uiai-space-5);
+  padding-top: var(--uiai-space-4);
+  border-top: 1px solid var(--uiai-border-soft);
+}
+
+.form-section__title {
+  margin: 0 0 var(--uiai-space-4);
+  font: var(--uiai-font-title);
+  color: var(--uiai-text);
+}
+
+.inline-hint {
+  margin-left: var(--uiai-space-2);
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-3);
+}
+
+/* 弹窗正文独立滚动，长表单不撑破视口 */
+.el-dialog__body {
+  max-height: 62vh;
+  overflow-y: auto;
 }

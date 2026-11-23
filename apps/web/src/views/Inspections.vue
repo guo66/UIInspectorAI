@@ -1,76 +1,115 @@
 <template>
   <div class="page">
-    <div class="page-header">
+    <header class="page-header">
       <div>
-        <h2 class="page-title">巡检任务</h2>
+        <h1 class="page-title">巡检任务</h1>
         <p class="page-desc">选择项目发起巡检，实时查看执行进度</p>
       </div>
-      <div class="actions">
-        <el-select v-model="selectedProjectId" placeholder="选择项目" style="width: 240px" filterable>
+      <div class="header-actions">
+        <el-select v-model="selectedProjectId" placeholder="选择项目" filterable class="project-select">
           <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
         </el-select>
         <el-button type="primary" :disabled="!selectedProjectId || running" :loading="starting" @click="start">
           开始巡检
         </el-button>
       </div>
-    </div>
+    </header>
 
-    <el-card v-if="progress" shadow="never" class="progress-card">
+    <div v-if="progress" class="card progress-card">
       <div class="progress-head">
-        <div>
-          <span class="strong">{{ progress.status === 'running' ? '巡检执行中' : '巡检已结束' }}</span>
-          <span class="muted" style="margin-left: 8px">
-            {{ progress.donePages }} / {{ progress.totalPages }} 页
-            <template v-if="progress.currentPage">· 当前：{{ progress.currentPage }}</template>
+        <div class="progress-head__main">
+          <el-tag :type="statusType(progress.status)" effect="light">{{ statusLabel(progress.status) }}</el-tag>
+          <span class="progress-count">{{ progress.donePages }} / {{ progress.totalPages }} 页</span>
+          <span v-if="progress.currentPage" class="progress-current" :title="progress.currentPage">
+            当前：{{ progress.currentPage }}
           </span>
         </div>
-        <el-tag :type="statusType(progress.status)" effect="dark">{{ statusLabel(progress.status) }}</el-tag>
+        <span class="muted">{{ progress.status === 'running' || progress.status === 'pending' ? '巡检执行中' : '巡检已结束' }}</span>
       </div>
       <el-progress
         :percentage="percent"
         :status="progress.status === 'failed' ? 'exception' : progress.status === 'running' ? undefined : 'success'"
-        :stroke-width="14"
+        :stroke-width="8"
+        :show-text="false"
       />
-    </el-card>
+    </div>
 
-    <el-card shadow="never">
-      <el-table :data="inspections" v-loading="loading" empty-text="暂无巡检记录">
-        <el-table-column label="项目" min-width="180">
-          <template #default="{ row }">{{ row.projectName ?? '-' }}</template>
+    <div class="card">
+      <div class="table-toolbar">
+        <span class="table-toolbar__meta">共 {{ inspections.length }} 条巡检记录</span>
+        <div class="table-toolbar__actions">
+          <el-button :loading="loading" @click="loadInspections">刷新</el-button>
+        </div>
+      </div>
+
+      <ErrorState
+        v-if="failed"
+        title="巡检记录加载失败"
+        description="无法连接服务或接口返回异常，请检查后端服务后重试。"
+        :loading="loading"
+        @retry="loadInspections"
+      />
+      <LoadingState v-else-if="loading && inspections.length === 0" :rows="5" label="正在加载巡检记录" />
+      <el-table v-else :data="inspections" row-key="id">
+        <el-table-column label="项目" min-width="180" fixed="left">
+          <template #default="{ row }">
+            <span class="truncate" :title="row.projectName ?? ''">{{ row.projectName ?? '-' }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="状态" width="110">
           <template #default="{ row }">
-            <el-tag size="small" :type="statusType(row.status)" effect="plain">
-              {{ statusLabel(row.status) }}
-            </el-tag>
+            <el-tag size="small" :type="statusType(row.status)" effect="light">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="页面" width="120">
+        <el-table-column label="页面通过率" min-width="150">
           <template #default="{ row }">
-            <span class="muted">{{ row.passedPages }}/{{ row.totalPages }} 成功</span>
+            <div class="pass-rate">
+              <span class="pass-rate__track" aria-hidden="true">
+                <span class="pass-rate__fill" :class="passFillClass(row)" :style="{ width: `${passPercent(row)}%` }" />
+              </span>
+              <span class="pass-rate__text">{{ row.passedPages }}/{{ row.totalPages }}</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="异常 / 高危" width="120">
+        <el-table-column label="异常 / 高危" width="130">
           <template #default="{ row }">
             <span v-if="row.issueCount === 0" class="muted">0</span>
             <template v-else>
-              <el-tag size="small" type="danger" effect="plain">{{ row.issueCount }}</el-tag>
-              <el-tag v-if="row.highCount" size="small" type="danger" effect="dark" style="margin-left: 4px">
-                {{ row.highCount }}
+              <span class="text-danger">{{ row.issueCount }}</span>
+              <el-tag v-if="row.highCount" size="small" type="danger" effect="dark" class="inline-hint">
+                高危 {{ row.highCount }}
               </el-tag>
             </template>
           </template>
         </el-table-column>
-        <el-table-column label="开始时间" min-width="160">
-          <template #default="{ row }">{{ shortTime(row.startedAt) }}</template>
+        <el-table-column v-if="!compact" label="开始时间" min-width="150">
+          <template #default="{ row }">
+            <span class="muted">{{ formatShortTime(row.startedAt) }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="操作" width="110" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">查看结果</el-button>
           </template>
         </el-table-column>
+        <template #empty>
+          <div class="table-state">
+            <EmptyState
+              v-if="projects.length === 0"
+              title="尚未选择项目"
+              description="先在项目管理中新增被巡检系统，再回到这里发起巡检。"
+              action-text="去新增项目"
+              @action="goProjects"
+            />
+            <EmptyState
+              v-else
+              title="还没有巡检记录"
+              description="选择上方项目并点击「开始巡检」，执行完成后记录会出现在这里。"
+            />
+          </div>
+        </template>
       </el-table>
-    </el-card>
+    </div>
   </div>
 </template>
 
@@ -81,16 +120,22 @@ import { ElMessage } from 'element-plus';
 import type { InspectionDto, InspectionProgress, ProjectDto } from '@shared';
 import { projectsApi } from '@/api/projects';
 import { inspectionsApi } from '@/api/inspections';
-import { toastError } from '@/api/client';
+import { useCompactColumns } from '@/composables/useCompactColumns';
+import { formatShortTime } from '@/utils/time';
+import EmptyState from '@/components/EmptyState.vue';
+import LoadingState from '@/components/LoadingState.vue';
+import ErrorState from '@/components/ErrorState.vue';
 
 const router = useRouter();
 const projects = ref<ProjectDto[]>([]);
 const inspections = ref<InspectionDto[]>([]);
 const selectedProjectId = ref<string>('');
 const loading = ref(false);
+const failed = ref(false);
 const starting = ref(false);
 const progress = ref<InspectionProgress | null>(null);
 const activeInspectionId = ref<string | null>(null);
+const compact = useCompactColumns();
 
 let timer: number | undefined;
 
@@ -111,8 +156,15 @@ const statusLabel = (v: string) => STATUS_LABELS[v] ?? v;
 const statusType = (v: string) =>
   v === 'success' ? 'success' : v === 'failed' ? 'danger' : v === 'partial' ? 'warning' : 'info';
 
-function shortTime(iso: string | null | undefined): string {
-  return iso ? iso.slice(0, 16).replace('T', ' ') : '-';
+function passPercent(row: InspectionDto): number {
+  if (!row.totalPages) return 0;
+  return Math.round((row.passedPages / row.totalPages) * 100);
+}
+
+function passFillClass(row: InspectionDto): string {
+  const ratio = passPercent(row);
+  if (ratio >= 100) return '';
+  return ratio === 0 ? 'pass-rate__fill--none' : 'pass-rate__fill--partial';
 }
 
 async function loadProjects() {
@@ -121,17 +173,18 @@ async function loadProjects() {
     if (!selectedProjectId.value && projects.value.length > 0) {
       selectedProjectId.value = projects.value[0].id;
     }
-  } catch (err) {
-    toastError(err);
+  } catch {
+    // 项目下拉失败不单独弹提示：记录列表的错误态负责主反馈，避免重复打扰
   }
 }
 
 async function loadInspections() {
   loading.value = true;
+  failed.value = false;
   try {
     inspections.value = await inspectionsApi.list({ limit: 50 });
-  } catch (err) {
-    toastError(err);
+  } catch {
+    failed.value = true;
   } finally {
     loading.value = false;
   }
@@ -156,9 +209,9 @@ async function poll(id: string) {
       else ElMessage.error('巡检失败');
       router.push(`/inspections/${id}`);
     }
-  } catch (err) {
+  } catch {
     stopPolling();
-    toastError(err);
+    failed.value = true;
   }
 }
 
@@ -183,8 +236,8 @@ async function start() {
     timer = window.setInterval(() => void poll(inspectionId), 1000);
     void poll(inspectionId);
     await loadInspections();
-  } catch (err) {
-    toastError(err);
+  } catch {
+    failed.value = true;
   } finally {
     starting.value = false;
   }
@@ -192,6 +245,10 @@ async function start() {
 
 function openDetail(id: string) {
   router.push(`/inspections/${id}`);
+}
+
+function goProjects() {
+  router.push('/projects');
 }
 
 onMounted(async () => {
@@ -202,24 +259,17 @@ onBeforeUnmount(stopPolling);
 </script>
 
 <style scoped>
-.actions {
+.header-actions {
   display: flex;
-  gap: 10px;
+  gap: var(--uiai-space-3);
   align-items: center;
+}
+
+.project-select {
+  width: 240px;
 }
 
 .progress-card {
-  margin-bottom: 16px;
-}
-
-.progress-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.strong {
-  font-weight: 600;
+  margin-bottom: var(--uiai-space-5);
 }
 </style>

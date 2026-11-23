@@ -25,7 +25,7 @@ const PAGE_ROUTES = {
 };
 
 const NEEDS_INSPECTION_ID = new Set(['inspection-detail', 'report']);
-const SCENARIOS = new Set(['default', 'empty', 'loading', 'error', 'drawer']);
+const SCENARIOS = new Set(['default', 'empty', 'loading', 'error', 'drawer', 'filtered-empty', 'issue-drawer']);
 
 const VIEWPORT_HEIGHT = { 390: 844, 768: 1024, 1440: 900 };
 
@@ -98,31 +98,48 @@ const EMPTY_OVERVIEW = {
 };
 
 const okBody = (data) => JSON.stringify({ ok: true, data });
+const EMPTY_LIST = [];
+
+/** 列表页数据端点：三态场景统一接管，保证三页空态/骨架/错误态可复现 */
+const LIST_ENDPOINTS = ['**/api/projects*', '**/api/inspections?*', '**/api/issues?*'];
 const errBody = (code, message) => JSON.stringify({ ok: false, error: { code, message } });
 
 async function applyScenario(context, current) {
   if (current === 'default' || current === 'drawer') return;
-  if (current === 'empty') {
+  if (current === 'empty' || current === 'filtered-empty') {
     await context.route('**/api/stats/overview*', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_OVERVIEW) }),
     );
-    await context.route('**/api/inspections?*', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) }),
-    );
+    for (const endpoint of LIST_ENDPOINTS) {
+      await context.route(endpoint, (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_LIST) }),
+      );
+    }
     return;
   }
   if (current === 'loading') {
-    // 延迟统计接口，保留页头与骨架屏，避免网络空闲提前结束
+    // 延迟统计与列表接口，保留页头与骨架屏，避免网络空闲提前结束
     await context.route('**/api/stats/overview*', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 12000));
       await route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_OVERVIEW) });
     });
+    for (const endpoint of LIST_ENDPOINTS) {
+      await context.route(endpoint, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 12000));
+        await route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_LIST) });
+      });
+    }
     return;
   }
   if (current === 'error') {
     await context.route('**/api/stats/overview*', (route) =>
       route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '统计接口暂时不可用') }),
     );
+    for (const endpoint of LIST_ENDPOINTS) {
+      await context.route(endpoint, (route) =>
+        route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '列表接口暂时不可用') }),
+      );
+    }
     await context.route('**/api/health*', (route) =>
       route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '健康检查失败') }),
     );
@@ -169,6 +186,18 @@ async function measure(page, width) {
         ? [Math.round(menuButton.getBoundingClientRect().width), Math.round(menuButton.getBoundingClientRect().height)]
         : null,
       drawerOpen: drawer ? drawer.getBoundingClientRect().width > 0 : null,
+      emptyStateText: document.querySelector('[data-testid="empty-state"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      rowCount: document.querySelectorAll('.el-table__body .el-table__row').length,
+      toolbarCount: document.querySelectorAll('.card .table-toolbar').length,
+      severityDotCount: document.querySelectorAll('.el-table__body .severity__dot').length,
+      headerCellCount: document.querySelectorAll('.el-table__header th').length,
+      drawerWidth: (() => {
+        const el = document.querySelector('.el-drawer');
+        return el && el.getBoundingClientRect().width > 0 ? Math.round(el.getBoundingClientRect().width) : null;
+      })(),
+      drawerSectionTitles: [...document.querySelectorAll('.el-drawer .drawer-section__title')].map((el) =>
+        el.textContent.trim(),
+      ),
     };
   }, width);
 }
@@ -182,8 +211,11 @@ async function waitForStable(page, current) {
     return;
   }
   await page.waitForLoadState('networkidle').catch(() => {});
-  if (current === 'empty') {
+  if (current === 'empty' || current === 'filtered-empty') {
     await page.waitForSelector('[data-testid="empty-state"], .el-empty', { timeout: 8000 }).catch(() => {});
+  }
+  if (current === 'issue-drawer') {
+    await page.waitForSelector('.el-drawer', { timeout: 8000 }).catch(() => {});
   }
   if (current === 'error') {
     await page.waitForSelector('[data-testid="error-state"], .el-alert', { timeout: 8000 }).catch(() => {});
@@ -195,6 +227,26 @@ async function waitForStable(page, current) {
       return !canvas || canvas.width > 0;
     }, { timeout: 8000 })
     .catch(() => {});
+}
+
+async function applyFilteredEmpty(page) {
+  const select = page.locator('.filter-severity').first();
+  await select.waitFor({ state: 'visible', timeout: 6000 });
+  await select.click();
+  const option = page.locator('.el-select-dropdown__item', { hasText: '高危' }).first();
+  await option.waitFor({ state: 'visible', timeout: 4000 });
+  await option.click();
+  await page.waitForSelector('[data-testid="empty-state"]', { timeout: 6000 });
+  return true;
+}
+
+async function openIssueDrawer(page) {
+  const trigger = page.locator('.issues-table .el-table__row .el-button').first();
+  await trigger.waitFor({ state: 'visible', timeout: 6000 });
+  await trigger.click();
+  await page.waitForSelector('.el-drawer', { timeout: 6000 });
+  await page.waitForTimeout(400);
+  return true;
 }
 
 async function openDrawer(page) {
@@ -253,8 +305,16 @@ async function main() {
 
           let drawerOpened = null;
           let drawerEscClosed = null;
+          let filteredEmptyApplied = null;
+          let issueDrawerOpened = null;
           if (current === 'drawer') {
             drawerOpened = await openDrawer(page).catch(() => false);
+          }
+          if (current === 'filtered-empty') {
+            filteredEmptyApplied = await applyFilteredEmpty(page).catch(() => false);
+          }
+          if (current === 'issue-drawer') {
+            issueDrawerOpened = await openIssueDrawer(page).catch(() => false);
           }
           await page.waitForTimeout(settleMs);
 
@@ -269,7 +329,18 @@ async function main() {
           }
 
           consoleErrors += errors.length;
-          results.push({ page: pageKey, state: current, width, file, metrics, drawerOpened, drawerEscClosed, consoleErrors: errors });
+          results.push({
+            page: pageKey,
+            state: current,
+            width,
+            file,
+            metrics,
+            drawerOpened,
+            drawerEscClosed,
+            filteredEmptyApplied,
+            issueDrawerOpened,
+            consoleErrors: errors,
+          });
         } catch (err) {
           failure = err instanceof Error ? err.message : String(err);
           results.push({ page: pageKey, state: current, width, url, failure, consoleErrors: errors });

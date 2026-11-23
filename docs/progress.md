@@ -8,7 +8,7 @@
 | # | 原阻塞项 | 解除情况 |
 |---|---|---|
 | 1 | 缺少 `DEEPSEEK_API_KEY` | 已配置到 `.env`，真实模型 `deepseek-flash` 诊断实测通过（9/9） |
-| 2 | 缺少真实内网系统接入信息 | 已接入 `http://192.168.2.81:8000`（心吉康平台），巡检「工作台」实测通过（9/9） |
+| 2 | 缺少真实内网系统接入信息 | 已接入内网真实系统（心吉康平台；地址由 `REAL_BASE` 注入，不写入仓库），巡检「工作台」实测通过（9/9） |
 
 ### 真实系统接入的关键发现
 
@@ -358,7 +358,7 @@ R5 只判断"文字被定位浮层压住"，没有区分浮层性质。模态弹
 #### 2. 修改或新增的文件
 | 文件 | 说明 |
 |---|---|
-| `.env` | 真实 Key、白名单加入 192.168.2.81、AI 切 deepseek |
+| `.env` | 真实 Key、白名单加入真实系统主机（`<真实系统主机>` 占位）、AI 切 deepseek |
 | `packages/shared/src/schema.ts` | `LoginConfigSchema` 新增 `postLoginClicks` |
 | `apps/server/src/modules/inspector/login.ts` | 实现后置点击序列与失败原因上报 |
 | `scripts/smoke-real-system.mjs` | 真实系统接入验收脚本 |

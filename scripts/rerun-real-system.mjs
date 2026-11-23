@@ -1,5 +1,12 @@
 // 复跑真实系统（复用已有项目，不重复创建）
-const BASE = process.env.SMOKE_BASE ?? 'http://127.0.0.1:3001';
+// 用法：SMOKE_BASE=http://<后端主机>:<后端端口> [WEB_BASE=http://<前端主机>:<前端端口>] node scripts/rerun-real-system.mjs
+// 说明：新入口请优先用 scripts/real-system-8pages.mjs（会输出逐页 JSON）；本脚本仅保留“复用项目快速复跑”。
+const BASE = (process.env.SMOKE_BASE ?? '').trim();
+if (!BASE) {
+  console.error('✗ 缺少 SMOKE_BASE：后端根地址，例如 http://<后端主机>:<后端端口>（不写死在脚本里）');
+  process.exit(2);
+}
+const WEB = (process.env.WEB_BASE ?? '').trim().replace(/\/+$/, '');
 
 async function req(method, url, body) {
   const res = await fetch(BASE + url, {
@@ -44,4 +51,5 @@ if (issues.length === 0) console.log('（本次未发现异常）');
 const raw = detail.pages[0] ? (await req('GET', `/api/pages/${detail.pages[0].id}`)).json?.data : null;
 console.log('\n采集页面标题:', raw?.domSummary?.title);
 console.log('正文片段:', (raw?.domSummary?.bodyTextSample ?? '').slice(0, 60).replace(/\n/g, ' '));
-console.log('报告链接: http://localhost:5173/reports/' + inspectionId);
+if (WEB) console.log(`报告链接: ${WEB}/reports/${inspectionId}`);
+else console.log(`巡检 ID: ${inspectionId}（未设置 WEB_BASE，不输出报告链接）`);

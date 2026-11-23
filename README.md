@@ -85,7 +85,7 @@ node seed/mock-site/server.mjs     # http://127.0.0.1:4000，账号 demo / demo1
 当前 `.env` 已配置该真实系统：
 
 ```env
-ALLOWED_HOSTS=127.0.0.1,localhost,192.168.2.81
+ALLOWED_HOSTS=127.0.0.1,localhost,<真实系统主机>
 AI_PROVIDER=deepseek
 AI_API_KEY=sk-***
 ```

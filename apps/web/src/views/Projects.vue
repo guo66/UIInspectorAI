@@ -1,79 +1,125 @@
 <template>
   <div class="page">
-    <div class="page-header">
+    <header class="page-header">
       <div>
-        <h2 class="page-title">项目管理</h2>
+        <h1 class="page-title">项目管理</h1>
         <p class="page-desc">配置被巡检系统的访问地址、登录信息与巡检页面</p>
       </div>
       <el-button type="primary" @click="openCreate">新增项目</el-button>
-    </div>
+    </header>
 
-    <el-card shadow="never">
-      <el-table :data="projects" v-loading="loading" empty-text="暂无项目，点击右上角新增">
-        <el-table-column prop="name" label="项目名称" min-width="160" />
+    <div class="card">
+      <div class="table-toolbar">
+        <span class="table-toolbar__meta">共 {{ projects.length }} 个项目</span>
+        <div class="table-toolbar__actions">
+          <el-button :loading="loading" @click="load">刷新</el-button>
+        </div>
+      </div>
+
+      <ErrorState
+        v-if="failed"
+        title="项目列表加载失败"
+        description="无法连接服务或接口返回异常，请检查后端服务后重试。"
+        :loading="loading"
+        @retry="load"
+      />
+      <LoadingState v-else-if="loading && projects.length === 0" :rows="5" label="正在加载项目列表" />
+      <el-table v-else :data="projects" row-key="id">
+        <el-table-column label="项目名称" min-width="180" fixed="left">
+          <template #default="{ row }">
+            <span class="truncate" :title="row.name">{{ row.name }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="访问地址" min-width="220">
           <template #default="{ row }">
-            <span class="mono">{{ row.baseUrl }}</span>
+            <span class="mono truncate" :title="row.baseUrl">{{ row.baseUrl }}</span>
           </template>
         </el-table-column>
         <el-table-column label="登录方式" width="110">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain">{{ loginTypeLabel(row.loginType) }}</el-tag>
+            <el-tag size="small" type="info" effect="plain">{{ loginTypeLabel(row.loginType) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="巡检页面" width="100">
+        <el-table-column v-if="!compact" label="巡检页面" width="100">
           <template #default="{ row }">{{ row.routes.length }} 个</template>
         </el-table-column>
-        <el-table-column label="密码" width="90">
+        <el-table-column v-if="!compact" label="密码" width="96">
           <template #default="{ row }">
             <el-tag v-if="row.hasPassword" size="small" type="success" effect="plain">已配置</el-tag>
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="最近巡检" min-width="150">
+        <el-table-column label="最近巡检" min-width="170">
           <template #default="{ row }">
             <template v-if="row.lastInspectionStatus">
-              <el-tag size="small" :type="statusType(row.lastInspectionStatus)">
-                {{ statusLabel(row.lastInspectionStatus) }}
-              </el-tag>
-              <span class="muted" style="margin-left: 6px">{{ shortTime(row.lastInspectionAt) }}</span>
+              <el-tag size="small" :type="statusType(row.lastInspectionStatus)">{{ statusLabel(row.lastInspectionStatus) }}</el-tag>
+              <span class="muted inline-hint">{{ formatShortTime(row.lastInspectionAt) }}</span>
             </template>
             <span v-else class="muted">未巡检</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="132" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
+        <template #empty>
+          <div class="table-state">
+            <EmptyState
+              title="还没有项目"
+              description="新增被巡检系统后即可选择项目发起巡检。"
+              action-text="新增项目"
+              @action="openCreate"
+            />
+          </div>
+        </template>
       </el-table>
-    </el-card>
+    </div>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑项目' : '新增项目'" width="720px" top="6vh">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
-        <el-form-item label="项目名称" prop="name">
-          <el-input v-model="form.name" placeholder="例如：订单管理系统" maxlength="60" show-word-limit />
-        </el-form-item>
-        <el-form-item label="访问地址" prop="baseUrl">
-          <el-input v-model="form.baseUrl" placeholder="http://127.0.0.1:4000" />
-        </el-form-item>
-        <el-form-item label="登录方式" prop="loginType">
-          <el-radio-group v-model="form.loginType">
-            <el-radio value="form">账号密码表单</el-radio>
-            <el-radio value="cookie">Cookie / StorageState</el-radio>
-            <el-radio value="none">无需登录</el-radio>
-          </el-radio-group>
-        </el-form-item>
+        <section class="form-section">
+          <h2 class="form-section__title">基础信息</h2>
+          <el-form-item label="项目名称" prop="name">
+            <el-input v-model="form.name" placeholder="例如：订单管理系统" maxlength="60" show-word-limit />
+          </el-form-item>
+          <el-form-item label="访问地址" prop="baseUrl">
+            <el-input v-model="form.baseUrl" placeholder="http://127.0.0.1:4000" />
+          </el-form-item>
+          <el-form-item label="登录方式" prop="loginType">
+            <el-radio-group v-model="form.loginType">
+              <el-radio value="form">账号密码表单</el-radio>
+              <el-radio value="cookie">Cookie / StorageState</el-radio>
+              <el-radio value="none">无需登录</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="巡检页面">
+            <div class="routes">
+              <div v-for="(route, index) in form.routes" :key="index" class="route-row">
+                <el-input v-model="route.name" placeholder="页面名称" class="route-name" />
+                <el-input v-model="route.path" placeholder="/orders 或完整 URL" />
+                <el-button link type="danger" :disabled="form.routes.length <= 1" @click="removeRoute(index)">
+                  删除
+                </el-button>
+              </div>
+              <el-button link type="primary" @click="addRoute">+ 添加页面</el-button>
+            </div>
+          </el-form-item>
+          <el-form-item label="AI 诊断">
+            <el-switch v-model="form.aiEnabled" active-text="启用" inactive-text="关闭" />
+          </el-form-item>
+        </section>
 
-        <template v-if="form.loginType === 'form'">
+        <section v-if="form.loginType === 'form'" class="form-section">
+          <h2 class="form-section__title">登录配置</h2>
           <el-form-item label="登录地址" prop="loginUrl">
             <el-input v-model="form.loginUrl" placeholder="http://127.0.0.1:4000/login" />
           </el-form-item>
           <el-form-item label="测试账号">
             <el-input v-model="form.username" placeholder="demo" />
           </el-form-item>
-          <el-form-item :label="editingId ? '测试密码' : '测试密码'">
+          <el-form-item label="测试密码">
             <el-input
               v-model="form.password"
               type="password"
@@ -81,24 +127,7 @@
               :placeholder="editingId ? '留空表示不修改原密码' : '请输入测试密码'"
             />
           </el-form-item>
-        </template>
-
-        <el-form-item label="巡检页面">
-          <div class="routes">
-            <div v-for="(route, index) in form.routes" :key="index" class="route-row">
-              <el-input v-model="route.name" placeholder="页面名称" style="width: 180px" />
-              <el-input v-model="route.path" placeholder="/orders 或完整 URL" />
-              <el-button link type="danger" :disabled="form.routes.length <= 1" @click="removeRoute(index)">
-                删除
-              </el-button>
-            </div>
-            <el-button link type="primary" @click="addRoute">+ 添加页面</el-button>
-          </div>
-        </el-form-item>
-
-        <el-form-item label="AI 诊断">
-          <el-switch v-model="form.aiEnabled" active-text="启用" inactive-text="关闭" />
-        </el-form-item>
+        </section>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -114,13 +143,20 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import type { ProjectDto } from '@shared';
 import { projectsApi, type ProjectPayload } from '@/api/projects';
 import { toastError } from '@/api/client';
+import { useCompactColumns } from '@/composables/useCompactColumns';
+import { formatShortTime } from '@/utils/time';
+import EmptyState from '@/components/EmptyState.vue';
+import LoadingState from '@/components/LoadingState.vue';
+import ErrorState from '@/components/ErrorState.vue';
 
 const projects = ref<ProjectDto[]>([]);
 const loading = ref(false);
+const failed = ref(false);
 const saving = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref<string | null>(null);
 const formRef = ref<FormInstance>();
+const compact = useCompactColumns();
 
 const form = reactive<ProjectPayload>(emptyForm());
 
@@ -156,17 +192,13 @@ const statusLabel = (v: string) => STATUS_LABELS[v] ?? v;
 const statusType = (v: string) =>
   v === 'success' ? 'success' : v === 'failed' ? 'danger' : v === 'partial' ? 'warning' : 'info';
 
-function shortTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  return iso.slice(0, 16).replace('T', ' ');
-}
-
 async function load() {
   loading.value = true;
+  failed.value = false;
   try {
     projects.value = await projectsApi.list();
-  } catch (err) {
-    toastError(err);
+  } catch {
+    failed.value = true;
   } finally {
     loading.value = false;
   }
@@ -259,8 +291,13 @@ onMounted(load);
 
 .route-row {
   display: flex;
-  gap: 8px;
+  gap: var(--uiai-space-2);
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: var(--uiai-space-2);
+}
+
+.route-name {
+  width: 180px;
+  flex: none;
 }
 </style>
