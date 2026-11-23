@@ -152,6 +152,21 @@ req#2 的 `#9`/`#10` 曾在 2026-11-23 11:48 被引擎绕过前置保护提前�
 
 ## 6 验收与交接
 
+### 6.1 令牌收敛门禁（架构师 2026-11-23 定，适用于 `#13`–`#15`）
+
+`styles.css` 的组件类可以追加，但**令牌定义与引用不得回退为硬编码**。当前生效基线（提交 `5fa58c6` 中的版本）包含：`:root` 内 `--uiai-track: #f0f2f5;`、`--uiai-scrollbar: #d0d5dd;`，滚动条与骨架屏以 `var(--uiai-scrollbar)`、`var(--uiai-track)` 引用（共 6 处）。
+
+每个任务的合并与验收按以下命令核对，任一不满足即不通过：
+
+```sh
+f=apps/web/src/styles.css
+grep -c -- '--uiai-track' $f      # ≥4（1 处定义 + 引用）
+grep -c -- '--uiai-scrollbar' $f  # ≥2（1 处定义 + 引用）
+grep -nE '#f0f2f5|#d0d5dd' $f     # 仅允许出现在 :root 令牌定义行
+```
+
+2026-11-23 13:55 实测：`HEAD:apps/web/src/styles.css` 满足上述条件（4/2，硬编码色 88 处）；**工作区版本不满足**（0/0，硬编码色 89 处，`var(--uiai-scrollbar)`/`var(--uiai-track)` 被替换为 `#d0d5dd`/`#f0f2f5`，`--el-skeleton-color` 亦被写死），属回退，必须在提交前修复。
+
 沿用 req#2 设计 §13 的验收与证据规范。每个任务交付须包含：`npm run typecheck`、`npm run build` 结果；三档零 `console error`；截图与证据 README（页面、状态、宽度、采集时间、被测提交、命令）；UI-SPEC 增量更新；节点记录提交 ID、文件范围、命令、结果、证据绝对路径、遗留项与交接人。
 
 `#15` 追加：`npm run test` 结果、既有冒烟（至少 `smoke-stage1`、`smoke-stage5`）的真实结果、Element Plus 残留审计表、对比度实测表、UI-SPEC 2.0 定稿。
