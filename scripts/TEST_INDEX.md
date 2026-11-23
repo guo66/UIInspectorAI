@@ -15,7 +15,7 @@
 | 增强配置与基线 API 冒烟（req#1 T2） | `scripts/smoke-enhancement-config.mjs` | `SMOKE_BASE=http://<后端> [MOCK_BASE=http://<靶站>] [SMOKE_DB_FILE=<sqlite绝对路径>] node scripts/smoke-enhancement-config.mjs` | 后端已启动；`SMOKE_BASE` 必填。提供 `MOCK_BASE` 时执行真实巡检 + 基线人工覆盖/幂等/跨项目拒绝/删除全流程（T3 起首次巡检自动建立 `source=auto` 基线，脚本按 `routePath` 过滤断言，覆盖后同键仍为 1 条）；`SMOKE_DB_FILE` 缺省按 `DATA_DIR`（默认 `./data`）推导，用于核对 `user_version=2` 与新列/新表。不得写死端口，工作区后端用 18001、靶站用 `MOCK_PORT`（默认 18003） |
 | 三 workspace 类型检查 | — | `npm run typecheck` | 依赖已安装 |
 | 前端生产构建 | `apps/web` | `npm run build` | 依赖已安装 |
-| 阶段 1 接口验收 | `scripts/smoke-stage1.mjs` | `node scripts/smoke-stage1.mjs` | 后端已启动 |
+| 阶段 1 接口验收 | `scripts/smoke-stage1.mjs` | `node scripts/smoke-stage1.mjs` | 后端已启动；**前置：隔离数据库**，脚本按 `SMOKE_DB_FILE` > `DATA_DIR`/`data/inspector.db` > 仓内 `data/` 依次解析 sqlite 路径（`7a13df5`），缺该前置会读到共享库状态而与隔离实例不一致（表现为 22 项里出现 20/22） |
 | 阶段 2 巡检验收 | `scripts/smoke-stage2.mjs` | `node scripts/smoke-stage2.mjs` | 后端与演示靶站已启动 |
 | 阶段 3 规则验收 | `scripts/smoke-stage3.mjs` | `node scripts/smoke-stage3.mjs` | 后端与演示靶站已启动 |
 | 阶段 4 AI 诊断链路 | `scripts/smoke-stage4.mjs` | `node scripts/smoke-stage4.mjs` | 后端已启动，默认 mock 诊断 |
