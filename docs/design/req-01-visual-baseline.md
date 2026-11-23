@@ -131,6 +131,7 @@ interface VisualDiffResult {
 5. 阈值调大（如 0.9）后同一变化不再上报；恢复默认后重新上报。
 6. 人工覆盖基线后，再次巡检 0 条视觉缺陷（基线已对齐当前布局）。
 7. 有静态布局缺陷的页面（`/orders` 水平溢出）不出现视觉缺陷，`suppressedBy` 含对应规则 ID。
+8. 默认开启不得掩盖真实误报：既有 `smoke-stage3` / `stability-3x` 如因视觉新增真实误报，按缺陷在 T3 或 T8 内修复，不得以关闭开关通过；仅当页面含不可控动态内容且非本轮验收范围时，才允许临时以 `VISUAL_COMPARE_ENABLED=false` 运行旧脚本，并在 `scripts/TEST_INDEX.md` 与交付记录注明原因与覆盖范围。
 
 单测（Vitest，不启浏览器，传入构造的 `VisualDiffResult`）：阈值边界、聚类阈值、严重度、抑制、证据字段完整性。
 

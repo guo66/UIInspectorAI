@@ -156,6 +156,7 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 
 验收脚本 `scripts/smoke-click.mjs` 与 `scripts/smoke-submit.mjs` 断言：
 
+0. 运行环境：后端地址由 `SMOKE_BASE` 注入（本轮 `http://127.0.0.1:18001`），靶站地址由 `MOCK_BASE` 注入（本轮 `http://127.0.0.1:18003`）；靶站服务以 `MOCK_PORT` 启动（默认 18003），启动前检测端口占用，占用即报错退出；脚本不得写死端口。
 1. `/no-response` 连续 3 轮稳定命中 1 条 `click-no-response`（`#btn-dead`），`#btn-save`、`#btn-disabled` 无缺陷；
 2. 含删除/支付/退出字样的选择器在配置阶段返回 400；运行期构造的拒绝场景在 `interaction_log` 中有 `dangerous_selector` 记录；
 3. 第 6 个步骤配置返回 400；

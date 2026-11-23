@@ -156,6 +156,7 @@ interface ApiResponseSample {
 
 `/api-broken` 加入受保护页面集合，页面注册到演示项目。验收脚本 `scripts/smoke-api-structure.mjs` 断言：
 
+0. 运行环境：后端地址由 `SMOKE_BASE` 注入（本轮 `http://127.0.0.1:18001`），靶站地址由 `MOCK_BASE` 注入（本轮 `http://127.0.0.1:18003`）；靶站以 `MOCK_PORT` 启动（默认 18003），端口占用即报错退出；脚本不写死端口。
 1. 四类缺陷页各至少 1 条对应 `evidence.violations`，`severity='high'`；
 2. `/api-broken` 同页同时存在白屏缺陷，R11 `blankLinked=true`；
 3. 正常页（`/dashboard`、`/settings`）0 条 `api-structure`；

@@ -34,7 +34,7 @@
 
 环境变量见 `.env.example`（模板）与 `.env`（本机，禁止提交）：`PORT`、`HOST`、`DATA_DIR`、`STORAGE_DIR`、`CONFIG_SECRET`、`ALLOWED_HOSTS`、`AI_ENABLED`、`AI_PROVIDER`、`AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_MS`、`AI_MAX_RETRIES`、`AI_CONCURRENCY`、`BROWSER_CHANNEL`、`HEADLESS`、`NAV_TIMEOUT_MS`、`PAGE_SETTLE_MS`。req#1 新增（随任务实施登记）：`INTERACTION_ENABLED`（默认 true）、`VISUAL_COMPARE_ENABLED`（默认 true）、`INTERACTION_MAX_STEPS_PER_PAGE`（默认 5）。
 
-端口：后端默认 `127.0.0.1:3001`，前端 Vite 默认 5173 并通过 `/api` 代理；本机演示靶站 `127.0.0.1:4000`。成员工作区另有引擎分配的端口与数据目录，接入方式见 [工作区资源清单](#测试环境与资源清单)。
+端口：后端默认 `127.0.0.1:3001`，前端 Vite 默认 5173 并通过 `/api` 代理；演示靶站默认 `MOCK_PORT=18003`（不使用 4000，启动前检测占用，冲突即报错退出）。成员工作区分配后端 18001、前端 18000、浏览器调试 18002；本轮验证命令使用 `SMOKE_BASE=http://127.0.0.1:18001`、`MOCK_BASE=http://127.0.0.1:18003`。成员工作区另有引擎分配的数据目录，接入方式见 [工作区资源清单](#测试环境与资源清单)。
 
 凭据由宿主安全配置管理（`.env` 或部署环境），不写入源码与提交。
 
@@ -121,7 +121,7 @@ req#1 已采纳方案：[总体设计](../design/req-01-inspection-enhancement.m
 | 测试环境 | 账号用途/权限/凭据引用 | 占用人/时段 | 数据保留与交接说明 |
 |---|---|---|---|
 | 本机开发环境（`npm run dev`） | 无外部账号；后端 `127.0.0.1:3001`，前端 Vite 5173，数据库 `data/inspector.db` | 共享目录串行占用 | 验证后按需保留 `data/` 与 `storage/`，交接时说明 |
-| 演示靶站（`node seed/mock-site/server.mjs`） | 演示账号 `demo` / `demo123`，只读巡检，含 7 类内置缺陷 | 与开发环境配合使用 | 靶站数据可再生，可随时重建 |
+| 演示靶站（`node seed/mock-site/server.mjs`） | 演示账号 `demo` / `demo123`，只读巡检，含 7 类内置缺陷；端口 `MOCK_PORT` 默认 18003，本轮 `MOCK_BASE=http://127.0.0.1:18003` | 与开发环境配合使用 | 靶站数据可再生，可随时重建 |
 | 真实内网系统（心吉康平台） | 专用测试账号，凭据引用 `.env` 的 AI/巡检配置，勿写入文档 | 用户授权时段 | 不修改生产数据；截图与证据保存到主目录 `reports/tests/` |
 
 成员工作区资源由引擎维护：当前分配前端 18000、后端 18001、浏览器调试 18002，浏览器数据目录与测试数据目录位于 `F:\AI\.bot-group-resources\` 下按项目与工作区哈希命名的专用子目录。实际值以每次唤醒注入的“当前项目”JSON 为准，成员在其“工作区”入口调整。
