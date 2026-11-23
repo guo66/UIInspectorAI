@@ -269,3 +269,13 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
 8. **报告口径**：本轮不得写「#17 验收 4 已补跑脚本」（脚本入口在本环境跑不起来）。等效证据写「8 页 run 中《工作台》页 success + 截图/规则命中，经平台 API 入口执行」；验收 8 的等效证据为第 7 条的 `allowedHosts` 回读（隔离实例）。先回读 `/api/health` 再判，回读结果（脱敏后）入节点 meta。
 9. **收尾**：停隔离实例、删 `test-data/req4-eval-r2` 与仓内 `data-eval/`（若已被误建）、`git status` 核验无新增未跟踪目录、不写共享库 `data/`、不重启 18001 实例。
 10. **脱敏**：brief、节点与报告一律写 `<真实内网主机>`、`<只读账号>`、`<机构>`；`ALLOWED_HOSTS` 示例只写占位符，不写主机名与端口原值。
+
+### B.4 run-1 定性与 run-2 合规轮（2026-11-23 14:47，项目负责人裁定；架构师落库）
+
+1. **run-1 定性**：`evidence/run-1.json`（inspection `fab3eb9b-60b1-48d1-9308-3fce25c7197c`，服务端 16563ms）为「AI 开启态运行、不合本任务口径」的**对照证据**：保留（8 页逐页耗时、规则命中、截图在位），但**不作 8/8 通过判据**。
+2. **run-2 为正式证据**：隔离实例 `AI_ENABLED=false` 且项目 `aiEnabled=false`（两者回读值须入节点 meta）；报告并列 run-1 与 run-2 并写清差异。
+3. **覆盖口径**：run-1 实测 `pagesWithInstitutionErrorModal=8`、`pagesWithoutPermission=2`（筛查项目、机构管理）、`effectiveReadablePages=6`，其余多为 `emptyData=true`。R2 报告须单列机构错误弹窗与不可读页；R3 提效数字注明「6 页可读、8 页均弹窗」，**不得以「8 页 success」表述覆盖质量**。
+4. **数据外发处置**：该轮真实页面文本可能已发往外部 AI 服务（`provider=deepseek`、`hasApiKey=true`），项目负责人已上报用户。**用户答复前，真实系统巡检一律 AI 关闭**（隔离实例 `AI_ENABLED=false`、项目 `aiEnabled=false`），不因默认值或历史配置放开。
+5. **实例边界**：18001 共享后端重启后 `allowedHosts` 已含 `<真实主机>`，仅作 #17 验收 8 的共享实例侧补记，**不得**表述为「#18 隔离环境合规」；#18 的合规性以隔离实例自身的 `AI_ENABLED`、项目 `aiEnabled` 与 `allowedHosts` 回读为据（§B.3-5、§B.3-7）。
+6. **收尾现状（14:47 实测）**：`data-eval/`、`storage-eval/` 已删除；`.gitignore` 经 `fb040e5` 覆盖 `/data-eval/`、`/storage-eval/`（目录形式匹配，`git check-ignore data-eval/ storage-eval/` exit=0）；`git status --porcelain` 为空；run-1 所需截图与 JSON 已落 `reports/tests/req-4-real-system-baseline/2026-11-23-req-4/evidence/`。#18 收尾仍须核 `git status` 与隔离实例已停。
+7. **责任归属**：14:29 派发侧的启动命令漏 `AI_ENABLED=false` 且使用相对 `DATA_DIR`/`STORAGE_DIR`，叠加本节 §B.3 于 14:32 才落库的时间差；属于派发口径缺失，不计入 #18 执行质量。
