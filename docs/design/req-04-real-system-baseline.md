@@ -279,3 +279,19 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
 5. **实例边界**：18001 共享后端重启后 `allowedHosts` 已含 `<真实主机>`，仅作 #17 验收 8 的共享实例侧补记，**不得**表述为「#18 隔离环境合规」；#18 的合规性以隔离实例自身的 `AI_ENABLED`、项目 `aiEnabled` 与 `allowedHosts` 回读为据（§B.3-5、§B.3-7）。
 6. **收尾现状（14:47 实测）**：`data-eval/`、`storage-eval/` 已删除；`.gitignore` 经 `fb040e5` 覆盖 `/data-eval/`、`/storage-eval/`（目录形式匹配，`git check-ignore data-eval/ storage-eval/` exit=0）；`git status --porcelain` 为空；run-1 所需截图与 JSON 已落 `reports/tests/req-4-real-system-baseline/2026-11-23-req-4/evidence/`。#18 收尾仍须核 `git status` 与隔离实例已停。
 7. **责任归属**：14:29 派发侧的启动命令漏 `AI_ENABLED=false` 且使用相对 `DATA_DIR`/`STORAGE_DIR`，叠加本节 §B.3 于 14:32 才落库的时间差；属于派发口径缺失，不计入 #18 执行质量。
+
+### B.5 AI 外发事实核定与防复发约束（2026-11-23 14:51，架构师；修正 §B.4-4 的事实口径）
+
+1. **已确证（证据在仓内）**：14:38–14:43 窗口三轮巡检共 12 条异常逐条触发 `chat/completions`（run-1 1 条、run-2 9 条、run-3 1 条、手工重跑 1 条），**全部返回 401**（`Authentication Fails, Your api key: ****7420 is invalid`），request_id 各不相同；三轮异常全部 `aiStatus=failed`，`diagnoses` 零落库。结论：请求已到达供应商网关，**模型未处理任何内容、未产出任何诊断**。依据：`reports/tests/req-4-real-system-baseline/2026-11-23-req-4/evidence/ai-401-server-log.txt`、同目录 `REPORT.md` §7、`run-1/2/3.json` 的 `aiStatus`。
+   - 证据边界：上述日志为服务端 stdout 的**转抄摘录**（实例已停、`data-eval/` 已删），原始 stdout 与请求体均未留存，因此「请求体是否被对端读取或留存」不可自证；处置口径按「已尝试外发」而非「已交付模型内容」。
+2. **外发内容边界（按代码核定，非推测）**：AI 仅在有规则命中时逐条调用（`apps/server/src/modules/inspector/runner.ts:266` → `modules/ai/service.ts` → `modules/ai/diagnose.ts`），提示词字段见 `apps/server/src/modules/ai/prompt.ts:42-69`：页面 URL、路由名、规则结论（含 `elementText`）、证据 JSON（截 4000 字符）、DOM 摘要（标题/节点计数/几何/破图/越界选择器/`正文片段`）、Console 前 20 条×300 字符、网络异常前 20 条 URL×300 字符。其中 `正文片段` 为页面 body 文本前 200 字符（`apps/server/src/modules/inspector/collector.ts:281`）。**未发送**：整页 HTML、截图、登录凭据、Cookie、密码（`apps/server/src/lib/summary.ts` 仅输出结构指标与摘要）。
+3. **脱敏覆盖与缺口**：`apps/server/src/lib/redact.ts` 已覆盖 bearer/token/password、URL 敏感 query、邮箱、中国大陆手机号、18 位身份证、16-19 位银行卡、32 位以上 hex；**未覆盖中文姓名、机构名、病历号等自定义编号**。因此正文片段与 `elementText` 中的患者姓名会随请求原文发出——这是本轮唯一实质性外发风险点，报告风险登记与对外说明必须写明。
+4. **报备口径（对外统一）**：写「巡检触发的 AI 诊断请求已发往第三方模型服务并被认证拒绝（密钥无效），模型未处理、未产出；请求体可能被对端接收且我方无留存，按已尝试外发处置；外发字符范围限于页面 URL、DOM 结构摘要、≤200 字正文片段与脱敏后的 Console/网络摘要，不含登录凭据、密码、整页 HTML 与截图」。**不得**写「整页页面文本已提交给外部模型」（夸大），也**不得**写「未发生任何外发」（失实）。是否向对方机构报备属对外动作，由用户决定。
+5. **默认值缺陷（复发根因）**：`apps/server/src/config.ts:31` 的 `AI_ENABLED` 默认 `true`、`packages/shared/src/schema.ts:91` 的 `aiEnabled` 默认 `true`，派发侧漏写 flag 即静默尝试外发；`inspections.ai_enabled` 与 `issues.ai_status` 只记「开启/成功失败」，缺 provider、模型、外发字符数与目标域，事后无法自证外发内容。防复发须落到代码，不靠操作者记忆：
+   a. **巡检前置断言**：发起巡检前回读 `GET /api/health` 的 `ai.enabled` 与 `GET /api/projects/<ID>` 的 `aiEnabled`，真实系统场景任一为 `true` 即中止本轮并在节点写明；
+   b. **真实/敏感项目标记 + 默认 `aiEnabled=false`**；启动时若 `AI_ENABLED=true` 且 `ALLOWED_HOSTS` 含非本机主机，启动日志 WARN；
+   c. **AI 外发审计字段**（是否尝试、provider、模型、字符数、目标域，不含正文），报告层据此标注「本报告含 AI 外发尝试」；
+   d. **脱敏补姓名/机构名/病历号**，真实系统项目启用更严 `scripts/mask-rules`。
+   a–d 属新增交付范围，须另建需求后拆任务（req#4 已拆解完成，不可追加任务）。
+6. **AI 演示口径**：当前 `.env` 的 `AI_PROVIDER=deepseek` 密钥无效（401），靶站开启 AI 同样会失败；答辩若需 AI 根因，须先修复密钥或显式切 `AI_PROVIDER=mock`，且 **mock 产物为模板文本，报告与答辩材料须标注「mock 生成、非模型输出」**，不得作为 AI 能力证据。共享库现存 14 条 `ai_status=done` 均为历史数据（11-11 `deepseek-flash` 7 条、11-23 10:07 `mock` 7 条），不含真实系统内容；共享库 `data/inspector.db` 未被 14:38 那轮写入（最近巡检为 10:07）。
+7. **run-1/2/3 定性补充**：三轮均在 AI 开启态执行，报告不得只标注 run-1 为「AI 开启态」而默认 run-2/run-3 合规；R2 正式轮的合规性以隔离实例 `ai.enabled=false`、项目 `aiEnabled=false` 与 `allowedHosts` 三项回读为据（§B.3-5、§B.3-7）。
