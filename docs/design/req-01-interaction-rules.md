@@ -48,7 +48,7 @@
 | DOM 变化 `domChanged` | `MutationObserver`，监听 `childList`/`characterData`/`attributes` | 忽略点击元素自身及其 3 层内祖先的 `class`/`style`/`aria-pressed` 变化（点击波纹、激活态）；忽略不可见元素（无盒子且无文本变化） |
 | 网络请求 `networkSent` | 采集器请求计数（`resourceType` 为 `xhr`/`fetch`/`document`），点击前后差值 >0 | 静态资源不计；点击前已发出、点击后完成的请求不计 |
 | 路由变化 `routeChanged` | `location.href` 变化；页面内包装 `history.pushState`/`replaceState` 与 `hashchange`/`popstate` 计数 | 仅同页会话内的 URL/历史变化 |
-| 可见反馈 `visibleFeedback` | ① `aria-live`/`role=status`/`role=alert` 区域内的文本变化（`aria-live="off"` 的区域在**提交步骤采集**中不计入，点击路径暂未排除，见 §9-8-10；`textContent` 等文本节点按父元素判可见性，不要求靠近点击元素）；② `nearTarget` 范围内的可见文本/元素变化；③ 新增可见节点（盒子非零）。**不把页面任意位置的可见文本变化计入**，避免无关文本变动造成假 `responded` | 与 DOM 变化共用观察器，额外要求可见性；不判断文案语义 |
+| 可见反馈 `visibleFeedback` | ① `aria-live`/`role=status`/`role=alert` 区域内的文本变化（`aria-live="off"` 的区域一律不计入，含同时带 `role` 的情形；`textContent` 等文本节点按父元素判可见性，不要求靠近点击元素）；② `nearTarget` 范围内的可见文本/元素变化；③ 新增可见节点（盒子非零）。**不把页面任意位置的可见文本变化计入**，避免无关文本变动造成假 `responded` | 与 DOM 变化共用观察器，额外要求可见性；不判断文案语义 |
 
 包装的 `history` 方法在步骤结束（`stop()`）时按逆序还原，且仅当当前 `history[name]` 仍是本步写入的包装时才替换，同页多步不会累积包装层；还原逻辑位于 `apps/server/src/modules/interaction/executor.ts`，由 `smoke-click` 的 `#btn-route` + `expect=dom` 用例覆盖。
 
@@ -196,7 +196,7 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 
 9. **上条 ① 的选择顺序**：窗口内先取同源 xhr/fetch 且方法为写（POST/PUT/PATCH/DELETE）的**首个**请求作为提交请求；只有窗口内不存在写方法成功响应时，才降级取失败响应判 `request-failed`。据此「成功写请求 + 同窗口无关失败请求」判 `ok`，不产生缺陷。
 
-10. **`aria-live="off"` 区域不算反馈区（本轮实现口径）**：仅当元素声明 `aria-live="off"` **且同一元素未声明** `role="alert"`/`role="status"` 时，其文本变化不计入 `visibleFeedback`、`feedback.kind` 与 `explicitError`；若同一元素同时声明上述角色，则按角色计入（`b5bc7be` 实测行为：探针 `/p5` → `ok`）。判定粒度只作用于声明该属性的元素本身，子元素各自按自身属性判断。**待评估修正（未采纳）**：按 ARIA 语义，显式 `aria-live="off"` 应覆盖 `role` 的隐式 live 语义；若后续采纳，需同时改提交采集（无条件跳过）与点击路径 `executor.ts` 的 `isLiveRegion`，并补 `/p5` 应判 `no-feedback` 的用例——归下一轮，不属 T6 范围。**实现范围限定**：本轮只在**提交步骤的反馈采集**（`submit.ts`）里做了上述排除；点击路径 `executor.ts` 的 `isLiveRegion` 仍只判“存在 `aria-live` 属性”，`aria-live="off"` 在点击路径仍视为 live 区（T5 已验收现状，本轮未改）。
+10. **`aria-live="off"` 区域不算反馈区（无条件）**：`aria-live="off"` 表示显式关闭播报，其文本变化不计入 `visibleFeedback`、`feedback.kind` 与 `explicitError`；**即使同一元素同时带 `role="alert"`/`role="status"` 也不计入**（显式属性优先于隐式角色）。判定粒度只作用于声明该属性的元素本身，子元素各自按自身属性判断。**实现偏差（本轮必修，M3）**：已验收的 `b5bc7be` 仍给 `role=alert/status` 开了例外（`submit.ts` 采集脚本），使 `role=status` + `aria-live="off"` 的页面把静态/新写入文案判为成功反馈（审查探针 `/p5` → `ok`，按本条应为 `no-feedback`）。修法：去掉该例外（无条件跳过 `off`），补 `/p5` 运行期用例（判 `no-feedback`）；载体为 `#7`（T8）验收第 8 条，由提交判定实现人完成，审查方在干净检出复验。**点击路径范围**：`executor.ts` 的 `isLiveRegion` 目前只判“存在 `aria-live` 属性”，同样未排除 `off`，与本条不一致；该项不并入本轮 M3（T5 已验收、需独立回归与 `smoke-click` 断言），列为下一轮候选修正（2026-11-23 项目负责人 871 裁定：设计不改，实现对齐）。
 
 11. **提交请求候选与 GET 兜底（T6 复审 M1 口径）**：提交请求的唯一一等候选为**同源且方法为写（POST/PUT/PATCH/DELETE）**的请求；仅当窗口内无写方法请求时，才退到同源 GET 作为弱候选。**弱候选的失败不构成 `S7 request-failed`**：无写方法请求时一律按 `S1 no-request`（high）判定——因为“该发写请求却没发”本身就是缺陷，用一条无关 GET 的失败去替代它，会把类别与严重度都判错（medium 替代 high）。当前实现（`b5bc7be`）仍会让同源 GET 断连继承 `request-failed`，属**已知偏差**：不产生对健康页面的假缺陷，但把应当 high 的 `no-request` 报成 medium 的 `request-failed`。修法已定：按 `form.action` + `method` 匹配提交请求，弱候选不继承 failure；归 T8（集成回归）合并前一并修，修后需补“仅 GET 断连 → no-request high”的运行期用例。
 
