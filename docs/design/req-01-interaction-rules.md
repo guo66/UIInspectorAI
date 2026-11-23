@@ -190,3 +190,6 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 4. 不做请求重放、不做提交后数据核对，不适用于生产数据写入场景；仅允许在靶站或授权测试环境启用。
 5. `route_mismatch` 判定在运行期不可达：步骤在进入执行器前已按 `routePath` 过滤，只有配置期校验会产出该状态；保留为防御性分支，不作为运行期验收项。
 6. `submit_disabled` 运行期分支不可达：写入期校验（`packages/shared/src/enhancement.ts` 中 `submitEnabled=false` 时拒绝 `submit` 步骤，返回 400 `interactionConfig.steps.N.type`）使“有 submit 步骤但未启用”的配置无法通过公开 API 构造，且 `PUT` 只传 `submitEnabled=false` 会按 Schema 默认值清空 `steps`。因此该分支仅由 guard 单测覆盖；T6 验收以“写入期 400 + 无 submit 配置项目运行期零交互日志/零提交请求/零缺陷”为等价判据（2026-11-23 架构师裁定，不涉代码改动；若要允许关闭开关后保留存量步骤，需另立需求修改配置语义与 P1 路由一致性口径）。
+
+7. **整页表单提交（无 xhr 导航）不在 S1–S7 判定范围内**：`document` 类型请求 / main-frame 导航发生时不判 `no-request`，也不判 `request-failed`，而是把该步记为 `outcome=unobservable`（reason=`navigation_after_submit`），**不产生 R12 缺陷**；submit 事实里必须记 `navigation=true`。原因：整页提交的响应状态与页面反馈在导航后不可观测，判 `no-request` 属假阳性（2026-11-23 T6 审查 P1 裁定，本轮修，不归 T8）。
+8. **R12 归类的两条零误报要求**（同轮修）：① `S7 request-failed` 只认**与提交步骤对应的请求**（点击后同源、同表单 action 或与提交步骤在同一窗口内由点击触发的 xhr/fetch），窗口内无关的失败请求不得抢占 S7；② `S3/S5` 的可见反馈必须基于**变化**（提交前后文本/节点差异），页面静态存在 `role=status`/`aria-live` 文案（如"上次保存成功"）不得判为成功反馈。
