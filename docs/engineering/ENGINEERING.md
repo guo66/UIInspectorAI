@@ -32,7 +32,7 @@
 | `npm run build` | 构建前端生产包 |
 | `npm run test` | 规则引擎与 AI 层单元测试（Vitest） |
 
-环境变量见 `.env.example`（模板）与 `.env`（本机，禁止提交）：`PORT`、`HOST`、`DATA_DIR`、`STORAGE_DIR`、`CONFIG_SECRET`、`ALLOWED_HOSTS`、`AI_ENABLED`、`AI_PROVIDER`、`AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_MS`、`AI_MAX_RETRIES`、`AI_CONCURRENCY`、`BROWSER_CHANNEL`、`HEADLESS`、`NAV_TIMEOUT_MS`、`PAGE_SETTLE_MS`。
+环境变量见 `.env.example`（模板）与 `.env`（本机，禁止提交）：`PORT`、`HOST`、`DATA_DIR`、`STORAGE_DIR`、`CONFIG_SECRET`、`ALLOWED_HOSTS`、`AI_ENABLED`、`AI_PROVIDER`、`AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_MS`、`AI_MAX_RETRIES`、`AI_CONCURRENCY`、`BROWSER_CHANNEL`、`HEADLESS`、`NAV_TIMEOUT_MS`、`PAGE_SETTLE_MS`。req#1 新增（随任务实施登记）：`INTERACTION_ENABLED`（默认 true）、`VISUAL_COMPARE_ENABLED`（默认 true）、`INTERACTION_MAX_STEPS_PER_PAGE`（默认 5）。
 
 端口：后端默认 `127.0.0.1:3001`，前端 Vite 默认 5173 并通过 `/api` 代理；本机演示靶站 `127.0.0.1:4000`。成员工作区另有引擎分配的端口与数据目录，接入方式见 [工作区资源清单](#测试环境与资源清单)。
 
@@ -42,16 +42,55 @@
 前端视觉、组件状态和响应规则见 [UI 规范](../ui-spec/UI-SPEC.md)，由前端开发维护并随实现提交。组件库为 Element Plus，设计令牌与 Element Plus 覆写在 `apps/web/src/styles.css`（`:root` 下的 `--uiai-*` 变量），页面路由在 `apps/web/src/router/index.ts`，构建命令 `npm run build`。
 
 ## 接口契约
-逐字段记录类型、必填性、示例值、错误码及幂等键。先对齐契约再实现。
+统一响应包：成功 `{ ok: true, data }`，失败 `{ ok: false, error: { code, message, details? } }`；请求体/查询参数用 Zod 校验，非法返回 400 与字段级 details。
+
+核心接口（既有，已实测）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | 健康检查（DB / AI / 浏览器 / 白名单） |
+| GET/POST | `/api/projects`、`/api/projects/:id` | 项目 CRUD，密码只回 `hasPassword` |
+| POST | `/api/projects/:id/inspections` | 发起巡检，202 返回 `inspectionId` |
+| GET | `/api/inspections/:id`、`/progress`、`/report`、`/report/export` | 任务、进度、报告、导出 |
+| GET | `/api/issues`、`/api/issues/:id` | 异常列表（按 inspectionId/projectId/severity/type 过滤）与详情 |
+| POST | `/api/issues/:id/diagnose` | 手动重跑 AI 诊断 |
+| GET | `/api/pages/:id` | 页面结果（截图地址、console/network、DOM 摘要） |
+| GET | `/api/files/screenshot/:pageResultId`、`/snapshot/:pageResultId` | 截图与 DOM 快照 |
+
+req#1 增量（方案见 [req-01 总体设计](../design/req-01-inspection-enhancement.md) §6，随任务实施后更新本文实测状态）：
+
+| 方法 | 路径 | 说明 | 幂等 |
+| --- | --- | --- | --- |
+| GET/POST/PUT | `/api/projects`、`/api/projects/:id` | DTO 与请求新增 `interactionConfig`、`apiExpectations`、`visualConfig` | 是 |
+| GET | `/api/projects/:id/baselines` | 视觉基线列表（含 `imageUrl`） | 是 |
+| POST | `/api/projects/:id/baselines` | `{routePath, pageResultId}` 人工覆盖基线，同键覆盖 | 是 |
+| DELETE | `/api/projects/:id/baselines/:baselineId` | 删除基线，下次巡检重建 | 是 |
+| GET | `/api/files/baseline/:baselineId` | 基线截图 PNG | 是 |
+| GET | `/api/files/visual-diff/:pageResultId/:index` | 视觉差异区域裁剪图 | 是 |
+
+错误码：`VALIDATION_ERROR`（400，含 path 级 details）、`NOT_FOUND`（404）、`BASELINE_SOURCE_INVALID`（400，页面结果不属于该项目或缺少截图）。异常证据单条 ≤4KB，不落完整响应体，响应预览 ≤512 字符且脱敏。
 
 ## 数据与事务
-记录主键、约束、索引、迁移兼容性、事务边界及隔离级别；提供备份与回滚操作。
+SQLite（better-sqlite3），`PRAGMA journal_mode=WAL`、`foreign_keys=ON`、`busy_timeout=5000`；建表与迁移在进程启动时幂等执行（`schema.sql` + `user_version`）。
+
+| 表 | 主键/唯一键 | 外键与索引 | 说明 |
+| --- | --- | --- | --- |
+| `projects` | `id` | — | 项目、登录配置、路由、AI 开关；req#1 新增 3 个 JSON 配置列 |
+| `inspections` | `id` | `project_id` → projects ON DELETE CASCADE；`(project_id, started_at DESC)` | 任务状态机与计数 |
+| `page_results` | `id` | `inspection_id` → inspections CASCADE；索引 `inspection_id` | 单页采集产物；req#1 新增 `interaction_log`、`visual_diff` |
+| `issues` | `id` | `inspection_id`、`page_result_id`、`project_id`；索引 `inspection_id`、`(project_id, severity)` | 规则异常与证据（JSON） |
+| `diagnoses` | `id` | `issue_id` → issues CASCADE；索引 `issue_id` | AI 诊断结果 |
+| `visual_baselines`（req#1 新增） | `id`；唯一 `(project_id, route_path)` | `project_id` → projects CASCADE；索引 `project_id` | 基线截图相对路径、尺寸、来源 auto/manual |
+
+迁移与回滚：本轮只加列/加表，不删改既有列；迁移步骤用 `PRAGMA table_info` 判断后 `ALTER TABLE ADD COLUMN`，`user_version` 提升到 2，重复执行无副作用。回退代码时旧版本忽略新增列；破坏性清库仅在开发环境、备份 `data/inspector.db` 与 `storage/visual-baselines` 后由项目负责人确认执行。单任务写入沿用现有同步事务语义，无跨请求长期事务；删除项目级联清理关联记录并删除基线目录。
 
 ## 专业阅读入口
 后端任务先读接口和数据章节；前端任务先读交互与接口章节；测试任务先读 [测试索引](../../scripts/TEST_INDEX.md)。新增专业文档后同步 [文档索引](../INDEX.md)。
 
 ## 方案与模块边界
 由 架构师在开发前维护并提交方案，登记文档路径、提交 ID、模块负责人、输入输出、依赖、异常和验收依据。设计变更记录原因、影响范围和新的提交 ID。
+
+req#1 已采纳方案：[总体设计](../design/req-01-inspection-enhancement.md)、[视觉基线](../design/req-01-visual-baseline.md)、[接口结构](../design/req-01-api-structure.md)、[交互与提交](../design/req-01-interaction-rules.md)。分层约束不变：inspector 只采集、rules 只判断、ai 只解释；新增规则 R9~R12 均为纯函数。
 
 ## 分支、合并与发布
 所选目录模式：`shared`。工作区约定、角色分工与交付顺序见 [项目协作约定](../../AGENTS.md)。需求、设计和技术文档在各自工作区随代码提交和合并；测试及技术调研报告在项目主目录 reports/ 中分类读写，项目主目录使用引擎注入的绝对路径，交接记录文档路径和提交 ID。

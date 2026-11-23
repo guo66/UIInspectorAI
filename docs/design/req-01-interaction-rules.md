@@ -1,0 +1,184 @@
+# 交互巡检与表单提交设计（R10 / R12）
+
+状态：已确认，待开发实施
+适用需求：req#1；总体方案见 [req-01-inspection-enhancement.md](req-01-inspection-enhancement.md)
+编写：架构师；最后更新：2026-11-23
+
+## 1 目标与边界
+
+1. 按项目配置的交互步骤在指定页面执行低风险点击，四类信号（DOM 变化、网络请求、路由变化、可见反馈）在超时内全无则判“点击无响应”。
+2. 表单提交最小版只判能否提交：是否发出请求、响应是否成功、是否有成功反馈或明确错误提示；不校验业务数据正确性。
+3. 交互步骤为项目级配置（不引入脚本语言、不提供用例管理界面），单页最多 5 步，默认不启用任何写操作。
+
+## 2 步骤模型
+
+见总体设计 §5。补充约定：
+
+1. `routePath` 必须与项目 `routes[].path` 完全一致，步骤只在该页面执行；页面未配置步骤时不产生交互。
+2. `type='click'` 用于低风险操作（查询、切换、展开、打开弹层等）；`type='submit'` 用于表单提交，仅在 `interactionConfig.submitEnabled=true` 时执行。
+3. `expect` 用于声明期望信号，默认 `any`（任一信号即视为有响应）。`expect='network'` 表示只有发出请求才算响应，用于“点击必须触发接口”的场景；该字段不改变四信号的采集，只改变判定。
+4. 步骤按配置顺序执行；前一步骤导致路由变化后，本页剩余步骤全部跳过并记录 `previous_step_navigated`。
+
+## 3 安全门（guard）
+
+实现位置：`apps/server/src/modules/interaction/guard.ts`，写入校验（Zod superRefine）与运行期校验各自独立执行：
+
+| 检查 | 写入期 | 运行期 | 拒绝原因 |
+| --- | --- | --- | --- |
+| 危险动作选择器/元素文本 | 400，字段级错误 | 拒绝执行 | `dangerous_selector` |
+| 单页步骤 >5 / 全项目 >25 | 400 | 取前 5 步，其余记 `step_limit` | `step_limit` |
+| submit 步骤但项目未启用提交 | 400 | 拒绝 | `submit_disabled` |
+| 全局 `INTERACTION_ENABLED=false` | — | 全部跳过 | `globally_disabled` |
+| 目标元素不存在/不可见 | — | 跳过 | `element_not_found` / `not_visible` |
+| 元素禁用（`disabled`/`aria-disabled=true`） | — | 跳过 | `disabled` |
+| 元素中心被非自身浮层覆盖 | — | 跳过 | `covered_by_overlay` |
+| 页面与步骤 `routePath` 不匹配 | — | 跳过 | `route_mismatch` |
+| 点击动作超时（元素不可交互） | — | 跳过 | `click_failed` |
+
+危险动作正则覆盖：删除、移除、清空、作废、支付、付款、结算、退款、审批、通过、驳回、拒绝、退出、注销、登出、logout、sign-out、delete、remove、pay、payment、checkout、refund、approve、reject、revoke。匹配对象：选择器字符串 + 运行时元素 `innerText`（≤120 字符）+ `aria-label` + `title` + `value`。保守拒绝优先于覆盖，误拒可通过改写选择器或使用中性元素解决。
+
+执行前检查顺序：路由匹配 → 全局开关 → 提交开关（submit）→ 步骤上限 → 选择器危险检查 → 元素存在/可见/启用/未被覆盖 → 点击。
+
+## 4 信号采集
+
+实现位置：`apps/server/src/modules/interaction/executor.ts`。点击前在页面内注入观察器（字符串脚本，遵循现有 `page.evaluate` 必须用字符串的约束），点击后按 100ms 轮询直到超时或命中期望信号。
+
+| 信号 | 判定来源 | 过滤规则 |
+| --- | --- | --- |
+| DOM 变化 `domChanged` | `MutationObserver`，监听 `childList`/`characterData`/`attributes` | 忽略点击元素自身及其 3 层内祖先的 `class`/`style`/`aria-pressed` 变化（点击波纹、激活态）；忽略不可见元素（无盒子且无文本变化） |
+| 网络请求 `networkSent` | 采集器请求计数（`resourceType` 为 `xhr`/`fetch`/`document`），点击前后差值 >0 | 静态资源不计；点击前已发出、点击后完成的请求不计 |
+| 路由变化 `routeChanged` | `location.href` 变化；页面内包装 `history.pushState`/`replaceState` 与 `hashchange`/`popstate` 计数 | 仅同页会话内的 URL/历史变化 |
+| 可见反馈 `visibleFeedback` | `role=alert/status`、`aria-live` 区域文本变化；新增可见元素（盒子非零）；可见文本变化 | 与 DOM 变化共用观察器，额外要求可见性；不判断文案语义 |
+
+判定矩阵：
+
+| 条件 | `outcome` | 缺陷 |
+| --- | --- | --- |
+| 任一信号命中（`expect='any'`）或指定信号命中 | `responded` | 无 |
+| 超时内四类信号全无 | `no-response` | R10，high |
+| 步骤被安全门拒绝/跳过 | `skipped`/`refused` | 无（记录原因） |
+| 点击后路由变化 | `responded`（`routeChanged=true`），并停止本页后续步骤 | 无 |
+
+R10 输出：`type='click-no-response'`，`severity='high'`，`title` 为“点击无响应：{label 或 selector}”，`selector` 为步骤选择器，`bbox` 取点击元素 bbox（点击前采集），`evidence` 含步骤、信号快照、超时、页面 URL、元素文本（≤120 字符）。单页最多 3 条。
+
+## 5 表单提交判定
+
+实现位置：`apps/server/src/modules/interaction/submit.ts`（采集）与 `rules/formSubmit.ts`（判定）。提交窗口默认 5000ms（步长 50ms 读取采集器记录）。
+
+采集事实：
+
+- `requestSent`：点击后是否出现新的 `xhr`/`fetch` 请求；
+- `requestStartedAt` / `responseAt` / `status`：匹配最近一次提交请求（同源、方法 POST/PUT/PATCH/DELETE 优先，其次 GET）；
+- `visibleFeedback`：同 §4 可见反馈；
+- `explicitError`：可见反馈文本包含错误提示关键词（错误、失败、异常、请重试、error、failed、invalid、必填、不能为空），仅用于区分“明确错误提示”，不做业务校验。
+
+判定矩阵：
+
+| # | 事实 | `outcome` | 缺陷 |
+| --- | --- | --- | --- |
+| S1 | 超时内无新请求 | `no-request` | R12 high，“提交未发出请求” |
+| S2 | 请求已发出、超时内无响应 | `no-response` | R12 high，“提交请求无响应” |
+| S3 | 响应 2xx、无任何可见反馈 | `no-feedback` | R12 high，“提交后无成功反馈” |
+| S4 | 响应非 2xx、有明确错误提示 | `error-shown` | 无（属可接受的校验失败反馈） |
+| S5 | 响应非 2xx、无任何反馈 | `error-no-feedback` | R12 high，“提交失败且无提示” |
+| S6 | 响应 2xx、有可见反馈（不含错误提示） | `ok` | 无 |
+| S7 | 请求失败（连接错误/被中断） | `request-failed` | R12 medium，“提交请求失败”（与 R8 各记职责，不互相抑制） |
+
+R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交按钮，`bbox` 为按钮 bbox，`evidence` 含 `outcome`、请求 URL/方法/状态、耗时、反馈类型、`submitEnabled`、页面 URL。单页最多 2 条（避免多个表单重复上报）。
+
+未启用提交的项目：不执行 submit 步骤，`interaction_log` 记录 `submit_disabled`；不产生任何写操作，也不产生缺陷。
+
+## 6 结果结构与持久化
+
+`page_results.interaction_log` 存 JSON 数组（单页 ≤5 步 + 提交结果）：
+
+```json
+[
+  {
+    "stepIndex": 0,
+    "type": "click",
+    "label": "保存草稿",
+    "selector": "#btn-save",
+    "routePath": "/no-response",
+    "outcome": "no-response",
+    "signals": { "domChanged": false, "networkSent": false, "routeChanged": false, "visibleFeedback": false },
+    "durationMs": 3012,
+    "bbox": { "x": 24, "y": 220, "width": 96, "height": 32 }
+  },
+  {
+    "stepIndex": 1,
+    "type": "submit",
+    "selector": "#submit-dead",
+    "outcome": "skipped",
+    "reason": "submit_disabled"
+  }
+]
+```
+
+日志上限：单条步骤记录 ≤1KB；证据里只放上述字段与 ≤512 字符文本样本。`Runner` 在创建 `page_results` 时写入该字段（交互在页面结果落库前完成，字段值直接带入）。
+
+## 7 靶站与验收
+
+靶站新增页面（`seed/mock-site/server.mjs`，加入受保护页面集合）：
+
+| 路径 | 元素 | 行为 | 覆盖 |
+| --- | --- | --- | --- |
+| `/no-response` | `#btn-save` 保存 | 更新文本并显示成功提示 | 正常对照 |
+| | `#btn-disabled` 提交审核 | `disabled` | 禁用态不误报 |
+| | `#btn-dead` 立即处理 | 无任何监听器 | R10 命中 |
+| | `#btn-network` 刷新统计 | fetch `/api/orders` 后更新文本 | 网络信号 |
+| | `#btn-route` 前往设置 | 跳转 `/settings` | 路由信号 + 停止后续步骤 |
+| `/submit-ok` | `#submit-normal` | 提交后显示“保存成功” | R12 零误报 |
+| `/submit-broken` | `#submit-dead` | `preventDefault` 后无任何动作 | S1 |
+| | `#submit-hang` | fetch `/api/submit-hang` 不返回 | S2 |
+| | `#submit-silent` | fetch `/api/submit-ok` 返回 200 后无 UI 变化 | S3 |
+| | `#submit-error` | fetch `/api/submit-invalid` 400 并显示错误文案 | S4 零误报 |
+
+接口：`/api/submit-ok` 返回 200 JSON；`/api/submit-hang` 不结束响应；`/api/submit-invalid` 返回 400 与错误信息。
+
+演示项目配置示例（通过 API 写入，不写死靶站地址）：
+
+```json
+{
+  "submitEnabled": true,
+  "steps": [
+    { "type": "click", "selector": "#btn-dead", "label": "立即处理", "routePath": "/no-response" },
+    { "type": "click", "selector": "#btn-save", "label": "保存", "routePath": "/no-response" },
+    { "type": "click", "selector": "#btn-disabled", "label": "提交审核", "routePath": "/no-response" },
+    { "type": "submit", "selector": "#submit-dead", "label": "提交", "routePath": "/submit-broken" },
+    { "type": "submit", "selector": "#submit-hang", "label": "提交", "routePath": "/submit-broken" },
+    { "type": "submit", "selector": "#submit-silent", "label": "提交", "routePath": "/submit-broken" }
+  ]
+}
+```
+
+注意：单页上限 5 步，`/submit-broken` 至少 3 个提交步骤，与其它步骤不冲突；验收脚本分别构造三个提交页面配置或分轮调整配置。
+
+验收脚本 `scripts/smoke-click.mjs` 与 `scripts/smoke-submit.mjs` 断言：
+
+1. `/no-response` 连续 3 轮稳定命中 1 条 `click-no-response`（`#btn-dead`），`#btn-save`、`#btn-disabled` 无缺陷；
+2. 含删除/支付/退出字样的选择器在配置阶段返回 400；运行期构造的拒绝场景在 `interaction_log` 中有 `dangerous_selector` 记录；
+3. 第 6 个步骤配置返回 400；
+4. `/submit-broken` 三种缺陷各命中 1 条 `form-submit`，`outcome` 分别为 `no-request`/`no-response`/`no-feedback`；
+5. `/submit-ok` 与 `#submit-error` 零缺陷，`outcome` 为 `ok`/`error-shown`；
+6. 未启用提交的项目：`interaction_log` 出现 `submit_disabled`，网络日志无提交请求；
+7. 关闭 `INTERACTION_ENABLED` 时所有步骤记录 `globally_disabled` 且零缺陷。
+
+单测：guard 矩阵（危险选择器中英文、步骤上限、submit 开关、路由不匹配）、信号组合判定矩阵、提交判定矩阵 S1~S7、日志字段完整性。页面级信号采集以冒烟脚本验证（需要真实浏览器），不纳入纯单测。
+
+## 8 失败路径
+
+| 情况 | 处理 |
+| --- | --- |
+| 注入观察器脚本失败 | 该步骤 `skipped`，原因 `probe_error`；不点击（避免盲点操作） |
+| 点击后页面崩溃/上下文关闭 | 记录 `page_closed`，停止本页后续步骤；页面结果按既有失败处理 |
+| 步骤超时配置缺失/非法 | 写入阶段 400；历史数据按默认 3000ms |
+| 多个提交步骤命中同一接口 | 各自记录 outcome，R12 单页最多 2 条 |
+| 交互导致页面进入登录态 | 后续步骤按页面状态自然失败并记录，不重试登录 |
+
+## 9 已知限制
+
+1. 只支持 `click` 与 `submit` 两类步骤，不支持输入、拖拽、上传、键盘组合。
+2. 信号为启发式：页面用极弱视觉变化（仅 hover 样式）响应点击时可能误判；可在该页移除步骤或改用 `expect` 指定信号。
+3. 提交成功反馈只要求任意可见反馈，不校验文案；`explicitError` 关键词匹配可能把“无错误”之类文案判为错误提示（通过可见反馈与状态码交叉判断降低影响）。
+4. 不做请求重放、不做提交后数据核对，不适用于生产数据写入场景；仅允许在靶站或授权测试环境启用。

@@ -6,4 +6,7 @@
 | --- | --- | --- |
 | 平台总体架构与技术选型 | [架构设计](../architecture.md) | 0.1.0，已实测 |
 | 分期实施与交付计划 | [实施计划](../implementation.md) | 0.1.0，阶段 0~6 已完成 |
-| 待填写 | 待填写 | 草稿 |
+| req#1 巡检增强总体设计 | [总体设计](req-01-inspection-enhancement.md) | 1.0，已确认待实施 |
+| req#1 视觉基线比对 | [视觉基线比对](req-01-visual-baseline.md) | 1.0，已确认待实施 |
+| req#1 接口响应结构异常 | [接口结构异常](req-01-api-structure.md) | 1.0，已确认待实施 |
+| req#1 交互巡检与表单提交 | [交互与提交](req-01-interaction-rules.md) | 1.0，已确认待实施 |
