@@ -39,7 +39,7 @@
 凭据由宿主安全配置管理（`.env` 或部署环境），不写入源码与提交。
 
 ## UI 实现
-前端视觉、组件状态和响应规则见 [UI 规范](../ui-spec/UI-SPEC.md)，由前端开发维护并随实现提交。组件库为 Element Plus，设计令牌与 Element Plus 覆写在 `apps/web/src/styles.css`（`:root` 下的 `--uiai-*` 变量），页面路由在 `apps/web/src/router/index.ts`，构建命令 `npm run build`。
+前端视觉、组件状态和响应规则见 [UI 规范](../ui-spec/UI-SPEC.md)，由前端开发维护并随实现提交。组件库为 Element Plus，设计令牌与 Element Plus 覆写在 `apps/web/src/styles.css`（`:root` 下的 `--uiai-*` 变量），页面路由在 `apps/web/src/router/index.ts`，构建命令 `npm run build`。req#2 正在把令牌体系与七个视图的布局重做（方案见 [UI 重设计](../design/req-02-ui-redesign.md)），实施后 UI 规范升级到 2.0 并在同一次提交登记新令牌与页面范围。
 
 ## 接口契约
 统一响应包：成功 `{ ok: true, data }`，失败 `{ ok: false, error: { code, message, details? } }`；请求体/查询参数用 Zod 校验，非法返回 400 与字段级 details。
@@ -91,6 +91,8 @@ SQLite（better-sqlite3），`PRAGMA journal_mode=WAL`、`foreign_keys=ON`、`bu
 由 架构师在开发前维护并提交方案，登记文档路径、提交 ID、模块负责人、输入输出、依赖、异常和验收依据。设计变更记录原因、影响范围和新的提交 ID。
 
 req#1 已采纳方案：[总体设计](../design/req-01-inspection-enhancement.md)、[视觉基线](../design/req-01-visual-baseline.md)、[接口结构](../design/req-01-api-structure.md)、[交互与提交](../design/req-01-interaction-rules.md)。分层约束不变：inspector 只采集、rules 只判断、ai 只解释；新增规则 R9~R12 均为纯函数。
+
+req#2 已采纳方案：[UI 重设计](../design/req-02-ui-redesign.md)。约束：只改 `apps/web` 的样式、布局与展示层派生计算，不改 `apps/server` 与 `packages/shared` 契约；令牌集中在 `styles.css`，页面改动按视图独立可回退。
 
 ## 分支、合并与发布
 所选目录模式：`shared`。工作区约定、角色分工与交付顺序见 [项目协作约定](../../AGENTS.md)。需求、设计和技术文档在各自工作区随代码提交和合并；测试及技术调研报告在项目主目录 reports/ 中分类读写，项目主目录使用引擎注入的绝对路径，交接记录文档路径和提交 ID。

@@ -10,3 +10,4 @@
 | req#1 视觉基线比对 | [视觉基线比对](req-01-visual-baseline.md) | 1.0，已确认待实施 |
 | req#1 接口响应结构异常 | [接口结构异常](req-01-api-structure.md) | 1.0，已确认待实施 |
 | req#1 交互巡检与表单提交 | [交互与提交](req-01-interaction-rules.md) | 1.0，已确认待实施 |
+| req#2 管理平台 UI 重设计（令牌/布局/七视图） | [UI 重设计](req-02-ui-redesign.md) | 1.0，已确认待实施 |
