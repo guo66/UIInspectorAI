@@ -8,7 +8,9 @@ const requireFromServer = createRequire(new URL('../apps/server/package.json', i
 const Database = requireFromServer('better-sqlite3');
 
 const BASE = process.env.SMOKE_BASE ?? 'http://127.0.0.1:3001';
-const DB_FILE = path.resolve(import.meta.dirname, '../data/inspector.db');
+// 数据库位置：优先 SMOKE_DB_FILE，其次按 DATA_DIR 推导（与被测实例一致），最后回退仓库 data/
+const DB_FILE = process.env.SMOKE_DB_FILE
+  ?? path.resolve(process.env.DATA_DIR ?? path.join(import.meta.dirname, '../data'), 'inspector.db');
 
 const results = [];
 function check(name, cond, extra) {
