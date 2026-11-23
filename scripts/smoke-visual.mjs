@@ -75,9 +75,22 @@ async function waitInspection(inspectionId) {
 
 let round = 0;
 
-/** 跑一轮巡检，返回 { progress, pages, issues } */
+/**
+ * 环境无效（本轮不可用）：语义唯一——仅“本轮页面缺失/返回 0 页面”。
+ * 进程以退出码 3 结束，供聚合脚本 smoke-req1 判为无效轮（不计入签名分母）；
+ * 抛异常、超时、断言失败一律仍走退出码 1，不得归入 3。
+ */
+class EnvBlocked extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'EnvBlocked';
+  }
+}
+
+/** 跑一轮巡检，返回 { progress, pages, issues }；本轮 0 页面时抛 EnvBlocked */
 async function runRound(projectId) {
   round += 1;
+  const startedAt = Date.now();
   const started = await req('POST', `/api/projects/${projectId}/inspections`);
   if (started.status !== 202) throw new Error(`第 ${round} 轮发起巡检失败：${started.status}`);
   const inspectionId = started.json?.data?.inspectionId;
@@ -90,14 +103,29 @@ async function runRound(projectId) {
     `[round ${round}] status=${progress.status} issues=${issues.length} `
     + `pages=${pages.map((p) => `${p.routeName}:${p.visualDiff?.status ?? '-'}`).join(',')}`,
   );
+  if (pages.length === 0) {
+    throw new EnvBlocked(
+      `本轮巡检返回 0 页面（inspection=${inspectionId}，status=${progress.status}，耗时 ${Date.now() - startedAt}ms）`,
+    );
+  }
   return { inspectionId, progress, pages, issues };
 }
 
-const pageOf = (pages, routeName) => pages.find((p) => p.routeName === routeName);
+const pageOf = (pages, routeName) => {
+  const found = pages.find((p) => p.routeName === routeName);
+  if (!found) {
+    const names = pages.map((p) => p.routeName).join('、') || '无';
+    throw new EnvBlocked(`页面缺失：${routeName}（本轮共 ${pages.length} 页：${names}）`);
+  }
+  return found;
+};
 const issuesOf = (issues, page, type) => issues.filter((i) => i.pageResultId === page?.id && i.type === type);
 
 /** 均值容差内相等：同一机器同一视口要求完全一致 */
 const sameNumber = (a, b) => typeof a === 'number' && typeof b === 'number' && a === b;
+
+/** 本轮被判「环境无效」时的原因（非空即以退出码 3 结束，见文件末尾） */
+let blockedReason = '';
 
 try {
   /* ------------------------------ 0. 前置检查 ------------------------------ */
@@ -275,6 +303,12 @@ try {
       ratio: clusterOnlyPage?.visualDiff?.ratio,
       maxClusterPixels: clusterOnlyMaxCluster,
       minClusterPixels: 1000000,
+      // 定性用最小证据集：区分「R9 未产出差分」与「该轮无页面/仅建基线」
+      pageCount: rClusterOnly.pages.length,
+      pageFound: Boolean(clusterOnlyPage),
+      visualDiffStatus: clusterOnlyPage?.visualDiff?.status ?? null,
+      baselineCreated: clusterOnlyPage?.visualDiff?.status === 'baseline_created',
+      diffPixels: clusterOnlyPage?.visualDiff?.diffPixels ?? null,
     });
 
   // 两项同时调高才静音
@@ -359,7 +393,11 @@ try {
       inspectionStatus: rDisabled.progress?.status,
     });
 } catch (err) {
-  check('冒烟脚本执行未抛错', false, { error: err?.message, stack: err?.stack?.split('\n')[1] });
+  if (err instanceof EnvBlocked) {
+    blockedReason = err.message;
+  } else {
+    check('冒烟脚本执行未抛错', false, { error: err?.message, stack: err?.stack?.split('\n')[1] });
+  }
 } finally {
   for (const id of createdProjectIds.filter(Boolean)) {
     try {
@@ -378,6 +416,14 @@ try {
 
 const failed = results.filter((r) => !r.pass);
 const passed = results.length - failed.length;
+
+// 环境无效轮：以退出码 3 结束，语义单一（仅“本轮 0 页面/页面缺失”），由聚合脚本计入 blockedRounds
+if (blockedReason) {
+  console.log(`\n[env-blocked] ${blockedReason}`);
+  console.log('本轮判为「环境无效」，不计入签名分母；断言未执行完毕，不据此下结论。');
+  process.exit(3);
+}
+
 console.log(`\n===== ${passed}/${results.length} 通过 =====`);
 if (failed.length) {
   console.log('失败项：');

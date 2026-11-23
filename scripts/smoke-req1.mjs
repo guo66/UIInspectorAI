@@ -157,13 +157,21 @@ function runSuite(suite) {
     const parts = body.split(/\s+->\s+/);
     return { name: parts[0].trim(), detail: parts.length > 1 ? parts.slice(1).join(' -> ') : body.trim() };
   });
+  // 环境无效轮：子脚本以 exit 3 声明“本轮页面缺失/0 页面”，不算断言失败，由聚合判为无效轮
+  const exitCode = result.status ?? -1;
+  const envBlockedLine = lines.find((line) => line.startsWith('[env-blocked]')) ?? '';
+  const pageCountMatch = envBlockedLine.match(/返回 (\d+) 页(?:面)?/) ?? envBlockedLine.match(/本轮共 (\d+) 页/);
   return {
     key: suite.key,
     name: suite.name,
     script: suite.script,
     durationMs: Date.now() - startedAt,
-    exitCode: result.status ?? -1,
+    exitCode,
     timedOut: Boolean(result.error && String(result.error).includes('ETIMEDOUT')),
+    /** exit 3 = 子脚本声明本轮环境无效（语义单一，见各子脚本 EnvBlocked） */
+    invalid: exitCode === 3,
+    invalidReason: envBlockedLine.replace(/^\[env-blocked\]\s*/, ''),
+    invalidPageCount: pageCountMatch ? Number(pageCountMatch[1]) : null,
     total: summaryMatch ? Number(summaryMatch[2]) : passed.length + failed.length,
     pass: summaryMatch ? Number(summaryMatch[1]) : passed.length,
     fail: failed.length,
@@ -174,7 +182,27 @@ function runSuite(suite) {
     /** 失败断言名 + 实际值/期望值（证据粒度要求） */
     failures,
     tail: lines.slice(-3).join(' ').slice(0, 300),
+    /** 子脚本原始输出（仅在判定为无效轮时落盘，供后续定性） */
+    rawOutput: output,
   };
+}
+
+/** 每轮读取 /api/health 的 AI 环境，写进 JSON 以便自证「AI 关闭 / AI mock」（product-02 1020） */
+async function readAiEnv() {
+  try {
+    const res = await fetch(`${SMOKE_BASE}/api/health`, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+    const json = await res.json();
+    return {
+      enabled: Boolean(json?.data?.ai?.enabled),
+      provider: json?.data?.ai?.provider ?? null,
+      status: res.status,
+    };
+  } catch (err) {
+    return { enabled: null, provider: null, status: 0, error: String(err?.message ?? err).slice(0, 120) };
+  }
 }
 
 const roundResults = [];
@@ -194,15 +222,26 @@ for (let round = 1; round <= rounds; round += 1) {
     results.push(result);
   }
   // 阻断判定：探活失败；或某套件非零退出且耗时极短（进程/端口层面的整体崩塌，而非断言失败）
-  const shortExits = results.filter((r) => r.exitCode !== 0 && r.durationMs < BLOCKED_EXIT_MS);
+  const shortExits = results.filter((r) => r.exitCode !== 0 && r.durationMs < BLOCKED_EXIT_MS && !r.invalid);
   const blocked = !health.ok || shortExits.length > 0;
+  // 无效轮：子脚本以 exit 3 声明本轮环境无效（如 0 页面）。与「阻断」分开登记，二者都不计入签名分母
+  const invalidSuites = results.filter((r) => r.invalid);
+  const invalid = invalidSuites.length > 0;
+  let blockReason = '';
   if (blocked) {
-    const reason = !health.ok
+    blockReason = !health.ok
       ? `后端探活失败（${health.status || health.error}）`
       : `极短退出（${shortExits.map((r) => `${r.script} exit=${r.exitCode} ${r.durationMs}ms`).join(', ')}）`;
-    console.log(`  ⚠ 本轮判为「环境阻断」：${reason}；需整轮重跑，记录保留`);
+    console.log(`  ⚠ 本轮判为「环境阻断」：${blockReason}；需整轮重跑，记录保留`);
   }
-  roundResults.push({ round, health, mockHealth, suites: results, blocked });
+  if (invalid) {
+    const detailText = invalidSuites
+      .map((r) => `${r.script}: ${r.invalidReason || 'exit=3'}（pageCount=${r.invalidPageCount ?? '未知'}，${r.durationMs}ms）`)
+      .join('；');
+    console.log(`  ⚠ 本轮判为「无效轮」：${detailText}；不计入签名分母，单独登记`);
+  }
+  const aiEnv = await readAiEnv();
+  roundResults.push({ round, health, mockHealth, aiEnv, suites: results, blocked, blockReason, invalid, invalidSuites });
 }
 
 const signatureOf = (results) =>
@@ -210,10 +249,16 @@ const signatureOf = (results) =>
     .map((r) => `${r.key}:${r.pass}/${r.total}:${r.fail}:${r.hits}:${r.zeroFalsePositive}`)
     .join('|');
 
-const usableRounds = roundResults.filter((r) => !r.blocked);
+const usableRounds = roundResults.filter((r) => !r.blocked && !r.invalid);
 const blockedRounds = roundResults.filter((r) => r.blocked);
+const invalidRounds = roundResults.filter((r) => r.invalid);
 const signatures = usableRounds.map((r) => signatureOf(r.suites));
 const identical = signatures.length > 0 && signatures.every((sig) => sig === signatures[0]);
+// 签名结论门槛（product-02 985 约束 3）：有效轮 <3 时不得声称“3 轮签名一致”
+const signatureComparable = usableRounds.length >= 3;
+const signatureClaim = signatureComparable
+  ? (identical ? '3 轮签名一致' : '签名不一致')
+  : `有效轮 ${usableRounds.length}（<3），签名未取到`;
 
 const last = (usableRounds[usableRounds.length - 1] ?? roundResults[roundResults.length - 1]).suites;
 const totals = last.reduce(
@@ -239,12 +284,17 @@ console.log(
   `${'合计'.padEnd(14)} ${String(totals.total).padStart(5)} ${String(totals.pass).padStart(5)} `
   + `${String(totals.fail).padStart(5)} ${String(totals.hits).padStart(6)} ${String(totals.zeroFalsePositive).padStart(8)}`,
 );
-console.log(`\n签名（有效轮 ${usableRounds.length}/${rounds} 轮；阻断轮 ${blockedRounds.length} 轮不计入）：`);
+console.log(`\n签名（有效轮 ${usableRounds.length}/${rounds} 轮；阻断轮 ${blockedRounds.length} 轮、无效轮 ${invalidRounds.length} 轮不计入）：`);
 for (const [idx, sig] of signatures.entries()) console.log(`  R${usableRounds[idx].round}: ${sig}`);
-for (const r of blockedRounds) console.log(`  R${r.round}: 环境阻断（不计入签名）`);
+for (const r of blockedRounds) console.log(`  R${r.round}: 环境阻断（${r.blockReason}，不计入签名）`);
+for (const r of invalidRounds) {
+  const text = (r.invalidSuites ?? []).map((s) => `${s.script}: ${s.invalidReason || 'exit=3'}`).join('；');
+  console.log(`  R${r.round}: 无效轮（${text}，不计入签名）`);
+}
 console.log(`签名一致：${identical ? '是' : '否'}`);
+console.log(`签名判定：${signatureClaim}`);
 
-const failedSuites = last.filter((r) => r.fail > 0 || r.exitCode !== 0);
+const failedSuites = last.filter((r) => (r.fail > 0 || (r.exitCode !== 0 && !r.invalid)));
 if (failedSuites.length > 0) {
   console.log('\n失败项：');
   for (const r of failedSuites) {
@@ -261,14 +311,52 @@ const output = {
   suites: suites.map((s) => s.key),
   signatures,
   signatureIdentical: identical,
+  /** 有效轮 <3 时不得声称“3 轮签名一致”（product-02 985 约束 3） */
+  signatureComparable,
+  signatureClaim,
   usableRounds: usableRounds.map((r) => r.round),
   blockedRounds: blockedRounds.map((r) => ({
     round: r.round,
-    reason: !r.health.ok ? `health:${r.health.status || r.health.error}` : 'short-exit',
+    reason: r.blockReason || (!r.health.ok ? `health:${r.health.status || r.health.error}` : 'short-exit'),
+    health: { status: r.health.status, ok: r.health.ok },
+    mockHealth: { status: r.mockHealth?.status, ok: r.mockHealth?.ok },
+    aiEnv: r.aiEnv ?? null,
+    durationMs: (r.suites ?? []).reduce((sum, s) => sum + (s.durationMs ?? 0), 0),
   })),
+  /** 无效轮：子脚本以 exit 3 声明环境无效（如 0 页面）；不计入签名分母，单独登记频次与证据位置 */
+  invalidRounds: invalidRounds.map((r) => {
+    const suitesInvalid = (r.invalidSuites ?? []).map((s) => {
+      const logPath = outPath ? `${outPath}.round${r.round}.${s.key}.log` : null;
+      if (logPath) {
+        try {
+          fs.writeFileSync(logPath, s.rawOutput ?? '', 'utf8');
+        } catch (err) {
+          console.log(`WARN  无效轮日志写入失败：${err?.message}`);
+        }
+      }
+      return {
+        suite: s.key,
+        script: s.script,
+        reason: s.invalidReason || 'exit=3',
+        pageCount: s.invalidPageCount,
+        durationMs: s.durationMs,
+        logPath,
+      };
+    });
+    return {
+      round: r.round,
+      aiEnv: r.aiEnv ?? null,
+      health: { status: r.health.status, ok: r.health.ok },
+      suites: suitesInvalid,
+    };
+  }),
   totals,
-  perSuite: last,
-  roundDetails: roundResults,
+  perSuite: last.map(({ rawOutput, ...rest }) => rest),
+  roundDetails: roundResults.map((r) => ({
+    ...r,
+    suites: (r.suites ?? []).map(({ rawOutput, ...rest }) => rest),
+    invalidSuites: undefined,
+  })),
 };
 if (outPath) {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -277,9 +365,15 @@ if (outPath) {
 }
 
 const ok = identical
+  && signatureComparable
   && blockedRounds.length === 0
+  && invalidRounds.length === 0
   && usableRounds.length === rounds
   && totals.fail === 0
   && last.every((r) => r.exitCode === 0);
+if (invalidRounds.length > 0) {
+  console.log(`\n注意：本轮存在 ${invalidRounds.length} 个无效轮（环境原因，非断言失败），有效轮 ${usableRounds.length}/${rounds}；`
+    + '按门槛不得声称签名一致，需重跑或按无效轮登记。');
+}
 console.log(`\n===== ${ok ? '聚合通过' : '聚合未通过'} =====`);
 process.exit(ok ? 0 : 1);
