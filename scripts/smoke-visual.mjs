@@ -158,6 +158,10 @@ try {
       const detail = issueDetail.json?.data ?? {};
       const evidence = detail.evidence ?? {};
       check('缺陷 bbox 非空', Boolean(detail.bbox) && detail.bbox.width > 0 && detail.bbox.height > 0, detail.bbox);
+      // 研究结论：网格只判连通性，bbox 必须按实际差异像素收紧（不得退化为 8px 网格边界）
+      const bbox = detail.bbox ?? {};
+      const gridAligned = [bbox.x, bbox.y, bbox.x + bbox.width, bbox.y + bbox.height].every((v) => Number(v) % 8 === 0);
+      check('bbox 按实际差异像素收紧（未退化为 8px 网格边界）', Boolean(detail.bbox) && !gridAligned, detail.bbox);
       check('证据含 ratio / 阈值 / 聚类与裁剪图序号',
         typeof evidence.ratio === 'number'
           && evidence.ratio >= 0.005

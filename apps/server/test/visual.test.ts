@@ -124,6 +124,19 @@ describe('R9 视觉布局变化判定', () => {
     expect(medium[0].severity).toBe('medium');
   });
 
+  it('bbox 取最大聚类且保持原始像素坐标（不做网格对齐）', () => {
+    // 研究结论：网格只用于连通性判定，bbox 必须用分量内差异像素收紧
+    const clusters = [
+      { bbox: { x: 7, y: 13, width: 33, height: 19 }, pixels: 400, cropIndex: 0 },
+      { bbox: { x: 100, y: 200, width: 640, height: 220 }, pixels: 12000, cropIndex: 1 },
+    ];
+    const [issue] = visualIssues(runRules(ctx({ visualDiff: visualDiff({ ratio: 0.0123, clusters }) })));
+    expect(issue.bbox).toEqual({ x: 100, y: 200, width: 640, height: 220 });
+    const evidence = issue.evidence as Record<string, unknown>;
+    const firstCluster = (evidence.clusters as { bbox: Record<string, number> }[])[0];
+    expect(firstCluster.bbox).toEqual({ x: 100, y: 200, width: 640, height: 220 });
+  });
+
   it('bbox 取最大聚类，证据字段完整且单条不超过 4KB', () => {
     const clusters = [
       { bbox: { x: 0, y: 0, width: 20, height: 10 }, pixels: 400, cropIndex: 0 },
