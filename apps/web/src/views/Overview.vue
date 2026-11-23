@@ -40,32 +40,14 @@
         </template>
         <template v-else>
           <article v-for="card in kpiCards" :key="card.key" class="kpi-card card">
-            <div class="kpi-head">
-              <span class="kpi-label">{{ card.label }}</span>
-              <el-icon class="kpi-icon" aria-hidden="true"><component :is="card.icon" /></el-icon>
-            </div>
+            <span class="kpi-label">{{ card.label }}</span>
             <p class="kpi-value">{{ card.value }}</p>
-            <div class="kpi-meta">
-              <p class="kpi-context">{{ card.context }}</p>
-              <!-- 趋势区四卡等高：有足够历史数据画完整 7 日柱，无数据留弱文案占位 -->
-              <div class="kpi-trend">
-                <div v-if="card.spark" class="kpi-spark" aria-hidden="true">
-                  <span v-for="(item, index) in card.spark" :key="index" class="spark-slot">
-                    <span
-                      class="spark-bar"
-                      :class="{ 'spark-bar--today': index === card.spark.length - 1 }"
-                      :style="{ height: sparkHeight(item, card.spark) }"
-                    />
-                  </span>
-                </div>
-                <span v-else class="kpi-trend-note">{{ card.note ?? '暂无历史数据' }}</span>
-              </div>
-            </div>
+            <p class="kpi-context">{{ card.context }}</p>
+            <!-- 趋势只用文字表达：有对比数据时才出现一行「较前 7 天 ±N%」 -->
             <p v-if="card.change !== null" class="kpi-change">
               <span aria-hidden="true">{{ card.change > 0 ? '↑' : card.change < 0 ? '↓' : '→' }}</span>
               {{ changeLabel(card.change) }}
             </p>
-            <p v-else class="kpi-change kpi-change--empty" aria-hidden="true"></p>
           </article>
         </template>
       </section>
@@ -213,10 +195,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import * as echarts from 'echarts';
-import { Document, Folder, PieChart, VideoPlay, Warning, WarningFilled } from '@element-plus/icons-vue';
+import { Document, PieChart } from '@element-plus/icons-vue';
 import type { InspectionDto, OverviewStats } from '@shared';
 import { statsApi } from '@/api/reports';
 import { inspectionsApi } from '@/api/inspections';
@@ -268,30 +250,18 @@ interface KpiCard {
   label: string;
   value: string;
   context: string;
-  icon: Component;
-  spark?: number[];
-  note?: string;
+  /** 环比变化值；无对比数据时为 null，不渲染 */
   change: number | null;
-}
-
-/** 近 7 日有记录的天数：少于 2 天时柱状趋势不成形，改用弱文案占位 */
-function activeDays(series: number[]): number {
-  return series.filter((value) => value > 0).length;
 }
 
 const kpiCards = computed<KpiCard[]>(() => {
   const overview = stats.value;
-  const days = summary.value.days;
-  const taskSeries = days.map((day) => day.count);
-  const issueSeries = days.map((day) => day.issueCount);
-  const partialNote = (count: number) => (count === 1 ? '近 7 天仅 1 天有记录' : '暂无历史数据');
   return [
     {
       key: 'projects',
       label: '项目数量',
       value: formatCount(overview?.projectCount),
       context: '累计注册项目',
-      icon: Folder,
       change: null,
     },
     {
@@ -299,9 +269,6 @@ const kpiCards = computed<KpiCard[]>(() => {
       label: '巡检任务',
       value: formatCount(overview?.inspectionCount),
       context: `近 7 天 ${last7Days.value.count} 次`,
-      icon: VideoPlay,
-      spark: activeDays(taskSeries) >= 2 ? taskSeries : undefined,
-      note: partialNote(activeDays(taskSeries)),
       change: compareWithPrevious(last7Days.value.count, summary.value.previous.count),
     },
     {
@@ -309,9 +276,6 @@ const kpiCards = computed<KpiCard[]>(() => {
       label: '发现异常',
       value: formatCount(overview?.issueCount),
       context: `其中高危 ${overview?.highIssueCount ?? 0} 条`,
-      icon: Warning,
-      spark: activeDays(issueSeries) >= 2 ? issueSeries : undefined,
-      note: partialNote(activeDays(issueSeries)),
       change: compareWithPrevious(last7Days.value.issueCount, summary.value.previous.issueCount),
     },
     {
@@ -319,7 +283,6 @@ const kpiCards = computed<KpiCard[]>(() => {
       label: '高危异常',
       value: formatCount(overview?.highIssueCount),
       context: highShare.value === null ? '占全部异常 —' : `占全部异常 ${highShare.value}%`,
-      icon: WarningFilled,
       change: null,
     },
   ];
@@ -341,11 +304,6 @@ function formatCount(value: number | undefined): string {
 function changeLabel(change: number): string {
   if (change === 0) return '较前 7 天持平';
   return `较前 7 天 ${change > 0 ? '+' : ''}${change}%`;
-}
-
-function sparkHeight(value: number, series: number[]): string {
-  const max = Math.max(1, ...series);
-  return `${Math.max(8, Math.round((value / max) * 100))}%`;
 }
 
 const statusLabel = (value: string) => STATUS_LABELS[value] ?? value;
@@ -380,10 +338,11 @@ function renderChart() {
     resizeObserver.observe(chartRef.value);
   }
 
+  // 图表专用低饱和色板：与语义令牌解耦，状态标签仍用 --uiai-danger/warning
   const colors: Record<string, string> = {
-    high: cssVar('--uiai-danger', '#b42318'),
-    medium: cssVar('--uiai-warning', '#b54708'),
-    low: cssVar('--uiai-info', '#475467'),
+    high: cssVar('--uiai-chart-high', '#d68680'),
+    medium: cssVar('--uiai-chart-medium', '#d69a77'),
+    low: cssVar('--uiai-chart-low', '#9aa1ab'),
   };
   const textColor = cssVar('--uiai-text-3', '#667085');
   const surface = cssVar('--uiai-surface', '#ffffff');
@@ -501,22 +460,10 @@ onBeforeUnmount(() => {
   padding: var(--uiai-space-5);
 }
 
-.kpi-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--uiai-space-2);
-}
-
 .kpi-label {
   font-size: var(--uiai-font-caption-size);
   line-height: var(--uiai-font-caption-line);
   color: var(--uiai-text-3);
-}
-
-.kpi-icon {
-  color: var(--uiai-text-disabled);
-  font-size: var(--uiai-font-title-size);
 }
 
 .kpi-value {
@@ -529,13 +476,6 @@ onBeforeUnmount(() => {
   color: var(--uiai-text);
 }
 
-.kpi-meta {
-  display: flex;
-  flex-direction: column;
-  gap: var(--uiai-space-1);
-  min-height: calc(var(--uiai-space-5) + var(--uiai-font-caption-line) + var(--uiai-space-1));
-}
-
 .kpi-context {
   margin: 0;
   font-size: var(--uiai-font-caption-size);
@@ -543,55 +483,11 @@ onBeforeUnmount(() => {
   color: var(--uiai-text-3);
 }
 
-/* 趋势区：四卡统一 24px 高，画完整 7 日柱或显示弱文案占位 */
-.kpi-trend {
-  display: flex;
-  align-items: center;
-  height: var(--uiai-space-5);
-}
-
-.kpi-spark {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--uiai-space-1);
-  height: 100%;
-}
-
-.spark-slot {
-  display: flex;
-  align-items: flex-end;
-  width: var(--uiai-space-1);
-  height: 100%;
-  border-radius: var(--uiai-radius-xs);
-  background: var(--uiai-bg);
-}
-
-.spark-bar {
-  width: 100%;
-  min-height: var(--uiai-space-1);
-  border-radius: var(--uiai-radius-xs);
-  background: var(--uiai-primary-subtle-hover);
-}
-
-.spark-bar--today {
-  background: var(--uiai-primary);
-}
-
-.kpi-trend-note {
-  font-size: var(--uiai-font-caption-size);
-  line-height: var(--uiai-font-caption-line);
-  color: var(--uiai-text-disabled);
-}
-
 .kpi-change {
   margin: 0;
   font-size: var(--uiai-font-caption-size);
   line-height: var(--uiai-font-caption-line);
   color: var(--uiai-text-2);
-}
-
-.kpi-change--empty {
-  min-height: var(--uiai-font-caption-line);
 }
 
 .main-grid {
@@ -701,15 +597,15 @@ onBeforeUnmount(() => {
 }
 
 .legend-dot--high {
-  background: var(--uiai-danger);
+  background: var(--uiai-chart-high);
 }
 
 .legend-dot--medium {
-  background: var(--uiai-warning);
+  background: var(--uiai-chart-medium);
 }
 
 .legend-dot--low {
-  background: var(--uiai-info);
+  background: var(--uiai-chart-low);
 }
 
 .legend-value {
@@ -813,6 +709,7 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
   .kpi-grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--uiai-space-4);
   }
 
   .page {

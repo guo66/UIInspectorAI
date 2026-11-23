@@ -45,6 +45,12 @@
   --uiai-info-bg: #f2f4f7;
   --uiai-info-border: #e4e7ec;
 
+  /* 图表严重度色板：与语义令牌解耦，仅用于环形图与严重度图形。
+     由版本色与表面色混合降饱和；状态标签、告警底仍用 --uiai-danger/--uiai-warning。 */
+  --uiai-chart-high: #d68680;
+  --uiai-chart-medium: #d69a77;
+  --uiai-chart-low: #9aa1ab;
+
   --uiai-chart-grid: #eaecf0;
   /* 顶栏等需要叠加模糊的半透明表面 */
   --uiai-surface-translucent: rgba(255, 255, 255, 0.88);
@@ -489,8 +495,20 @@ a:hover {
 
 /* 按钮：40px 高、6px 圆角、500 字重，不加渐变与彩色投影 */
 .el-button {
+  min-height: 40px;
   font-weight: 500;
   border-radius: var(--uiai-radius-sm);
+}
+
+/* 表格内文字按钮与链接按钮不占 40px 行高，保持文字基线 */
+.el-button.is-link,
+.el-button.is-text {
+  min-height: 0;
+  padding: 0;
+}
+
+.el-button--small {
+  min-height: 32px;
 }
 
 .el-button--primary {
@@ -510,12 +528,17 @@ a:hover {
   --el-button-hover-link-text-color: var(--uiai-primary-hover);
 }
 
-/* 输入与选择：控件边界 3.07:1，聚焦叠加焦点环 */
+/* 输入与选择：40px 高、控件边界 3.07:1，聚焦叠加焦点环 */
 .el-input__wrapper,
 .el-textarea__inner,
 .el-select__wrapper {
+  min-height: 40px;
   border-radius: var(--uiai-radius-sm);
   box-shadow: 0 0 0 1px var(--uiai-border-control) inset;
+}
+
+.el-textarea__inner {
+  min-height: auto;
 }
 
 .el-input__wrapper:hover,
