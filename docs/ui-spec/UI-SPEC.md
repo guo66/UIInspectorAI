@@ -101,7 +101,7 @@
 | 按钮 | 高 40px（小号 32px、大号 44px）、内边距 0 16px、圆角 6px、字重 500；主按钮纯主色无投影；文字链接用主色 | 默认、悬停、焦点、按下、禁用、加载（保持宽度） |
 | 输入与选择 | 高 40px，边界 `--uiai-border-control`；聚焦 1px 主色 + 焦点环；错误态 danger 边框；标签与错误说明始终可见 | 空值、编辑、只读、禁用、校验失败、聚焦 |
 | 表格 | 表头 44px、13px/500、`--uiai-text-3`、底色 `--uiai-surface-subtle`；行高 48px；行分隔 `--uiai-border-soft`；无斑马纹；悬停 `--uiai-row-hover`；选中 `--uiai-primary-subtle`；单元格内边距 16px | 加载（骨架行）、空数据、失败重试、悬停、选中 |
-| 标签 | 高 24px、4px 圆角、13px；轻量底色 + 同色文字；状态同时有文字，不单靠颜色 | 成功、警告、危险、中性、信息 |
+| 标签 | 高 24px、4px 圆角、13px；**一律浅底深字**：底色 `--uiai-<语义>-bg`、文字 `--uiai-<语义>`、边框 `--uiai-<语义>-border`；不使用高饱和实底反白（`effect="dark"`）与白底描边（`effect="plain"`），三种 effect 渲染结果一致；状态同时有文字，不单靠颜色 | 成功、警告、危险、中性、信息 |
 | 弹窗与抽屉 | 圆角 14px、overlay 阴影、标题 16px/600、正文独立滚动；≤767px 近全屏（宽 100%、圆角 0） | 初始焦点、键盘操作、提交中、失败、关闭后焦点恢复 |
 | 进度 | 高 8px、主色、全圆角；成功/失败用语义色 | 进行中、成功、失败 |
 | 图表 | 网格 `--uiai-chart-grid`，标签 13px `--uiai-text-3`；无外挂扇区标签；单一图例；中心汇总 | 有数据、空数据（占位不塌陷） |
@@ -110,6 +110,20 @@
 | 表单与抽屉分段 | 弹窗段标题 16px/600，段间 24px 上边距 + 1px `--uiai-border-soft` 分隔；抽屉段同上，正文区独立滚动 | 弹窗（基础信息／登录配置）、抽屉（摘要／证据／AI 诊断） |
 
 表格空态通过 `el-table` 的 `#empty` 插槽渲染 `EmptyState`，不使用 `empty-text`；加载态用骨架行替代整表遮罩。
+
+### 标签口径（严重度与状态）
+
+严重度（高危／中危／低危）与状态（成功／部分成功／失败／执行中／排队中）标签统一「浅底深字」，底色只取语义令牌，不得使用高饱和实底反白：
+
+| 语义 | 底色令牌 | 文字令牌 | 边框令牌 | 文字/底色对比度 |
+| --- | --- | --- | --- | --- |
+| 危险（高危／失败） | `--uiai-danger-bg` | `--uiai-danger` | `--uiai-danger-border` | 6.05:1 |
+| 警告（中危／部分成功） | `--uiai-warning-bg` | `--uiai-warning` | `--uiai-warning-border` | 5.20:1 |
+| 成功 | `--uiai-success-bg` | `--uiai-success` | `--uiai-success-border` | 5.40:1 |
+| 中性（低危／类型／AI 未诊断） | `--uiai-info-bg` | `--uiai-info` | `--uiai-info-border` | 6.98:1 |
+| 主色 | `--uiai-primary-subtle` | `--uiai-primary` | `--uiai-border-soft` | 8.02:1 |
+
+映射在 `apps/web/src/styles.css` 的 `.el-tag.el-tag--<语义>` 组一次性声明，覆盖 Element Plus 的 `dark`／`plain` effect，因此模板只表达语义，不表达底色深浅；`effect` 属性统一写 `light`。同处出现 hint 文字时，`.el-tag.inline-hint` 保留标签自身语义色。列表页严重度列仍用「色点 + 文字」（见 `.severity`），不使用标签。门禁断言见 `scripts/check-ui-rules.mjs` 第 ⑦ 组：页面内每个可见标签的底色、文字、边框必须等于上表令牌值。
 
 ## 响应式规则
 
@@ -173,6 +187,7 @@
 | --- | --- | --- | --- |
 | 1.0 | `apps/web` 管理平台 | 按导入前实现登记：主色 `#4F46E5`、三级文字 `#9AA1AC`、页面标题 20px、控件圆角 8px | 基线提交 `96069f7` |
 | 2.0（草案） | `apps/web` 管理平台，T1 范围内概览页 + 壳层 + 三态 | 主色改深蓝灰 `#2E4A6B`；三级文字改 `#667085`（4.97:1）；字号固定 28/16/14/13 四档；间距 4 的倍数刻度；控件圆角 6px、卡片 10px；按钮与输入 40px（≤767 主操作与输入 44px）；表格行高 48px；每页唯一 `h1`；顶栏改面包屑且移除无交互标签。用户 2026-11-23 四项修订已落地：面包屑不重复当前页名（根页/列表页产品名、详情页上级模块）、环形图与严重度色降饱和（图表专用色板，不改语义令牌）、不保留迷你趋势柱与卡内装饰图标（趋势只用文字；口径经架构师 06803a8 与验收 6/9 统一为全宽度不保留）、窄屏卡间距 16px。已知限制：不支持暗色主题与移动端 App；390 档为响应式最小可用，不提供完整移动交互；导出仍为 JSON | T1 提交（见任务节点）；证据 `reports/tests/req-2-ui-redesign/`（baseline 21 张、after 3 张、responsive 3 张、states 5 张） |
+| 2.0 修订 1（草案） | `apps/web` 管理平台：巡检任务、巡检结果、巡检报告、报告列表、异常列表、项目管理 | 标签口径统一为「浅底深字」：严重度（高危／中危／低危）与状态（成功／部分成功／失败）标签的底色、文字、边框只取语义令牌，禁用 `effect="dark"` 实底反白与 `effect="plain"` 白底描边；同一语义标签在任一 effect 下渲染一致。依据 req#3 第 8 条（依据 R2 截图核对的配色修正）。列表页严重度列维持「色点 + 文字」 | req#3 R2 返修提交（见任务节点）；证据 `reports/tests/req-3-ui-continuation/`：after 中 inspections 三张重采、`after/tag-tone/` 11 张（issues 3、projects 3、report-list 3、report 1、inspection-detail 1） |
 
 1.0 令牌名到 2.0 的兼容别名（旧版视图重排完成前保留，T4 移除）：`--uiai-accent` → `--uiai-primary`、`--uiai-text-secondary` → `--uiai-text-2`、`--uiai-text-tertiary` → `--uiai-text-3`、`--uiai-radius` → `--uiai-radius-md`。
 

@@ -13,7 +13,7 @@
     <el-row :gutter="16" class="mb16">
       <el-col :span="6">
         <el-card shadow="never"><div class="k">状态</div>
-          <el-tag :type="statusType(inspection?.status)" effect="dark">{{ statusLabel(inspection?.status) }}</el-tag>
+          <el-tag :type="statusType(inspection?.status)" effect="light">{{ statusLabel(inspection?.status) }}</el-tag>
         </el-card>
       </el-col>
       <el-col :span="6">
@@ -50,7 +50,7 @@
         </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.status === 'success' ? 'success' : 'danger'" effect="plain">
+            <el-tag size="small" :type="row.status === 'success' ? 'success' : 'danger'" effect="light">
               {{ row.status === 'success' ? '成功' : '失败' }}
             </el-tag>
           </template>
@@ -63,7 +63,7 @@
         </el-table-column>
         <el-table-column label="异常数" width="90">
           <template #default="{ row }">
-            <el-tag v-if="row.issueCount > 0" size="small" type="danger" effect="plain">{{ row.issueCount }}</el-tag>
+            <el-tag v-if="row.issueCount > 0" size="small" type="danger" effect="light">{{ row.issueCount }}</el-tag>
             <span v-else class="muted">0</span>
           </template>
         </el-table-column>

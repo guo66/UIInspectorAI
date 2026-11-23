@@ -580,9 +580,58 @@ a:hover {
   border-radius: var(--uiai-radius-xs);
 }
 
-.el-tag--dark,
-.el-tag--light {
-  border-color: transparent;
+/* 语义标签与其他 hint 文字同行时，标签保留自身语义色（hint 的次要文字色只作用于文字） */
+.el-tag.inline-hint {
+  color: var(--el-tag-text-color);
+}
+
+/* 标签语义底色：一律「浅底深字」，背景、文字、边框只取令牌。
+   覆盖 Element Plus 的实底反白（effect="dark"）与白底描边（effect="plain"），
+   让同一语义标签在任何 effect 下渲染一致，避免小面积高饱和色块。
+   选择器精度压过 .el-tag--dark.el-tag--success 一组（0,2,0）。 */
+.el-tag.el-tag--primary,
+.el-tag.el-tag--primary.el-tag--dark,
+.el-tag.el-tag--primary.el-tag--plain {
+  --el-tag-bg-color: var(--uiai-primary-subtle);
+  --el-tag-border-color: var(--uiai-border-soft);
+  --el-tag-text-color: var(--uiai-primary);
+  --el-tag-hover-color: var(--uiai-primary-subtle-hover);
+}
+
+.el-tag.el-tag--success,
+.el-tag.el-tag--success.el-tag--dark,
+.el-tag.el-tag--success.el-tag--plain {
+  --el-tag-bg-color: var(--uiai-success-bg);
+  --el-tag-border-color: var(--uiai-success-border);
+  --el-tag-text-color: var(--uiai-success);
+  --el-tag-hover-color: var(--uiai-success-border);
+}
+
+.el-tag.el-tag--warning,
+.el-tag.el-tag--warning.el-tag--dark,
+.el-tag.el-tag--warning.el-tag--plain {
+  --el-tag-bg-color: var(--uiai-warning-bg);
+  --el-tag-border-color: var(--uiai-warning-border);
+  --el-tag-text-color: var(--uiai-warning);
+  --el-tag-hover-color: var(--uiai-warning-border);
+}
+
+.el-tag.el-tag--danger,
+.el-tag.el-tag--danger.el-tag--dark,
+.el-tag.el-tag--danger.el-tag--plain {
+  --el-tag-bg-color: var(--uiai-danger-bg);
+  --el-tag-border-color: var(--uiai-danger-border);
+  --el-tag-text-color: var(--uiai-danger);
+  --el-tag-hover-color: var(--uiai-danger-border);
+}
+
+.el-tag.el-tag--info,
+.el-tag.el-tag--info.el-tag--dark,
+.el-tag.el-tag--info.el-tag--plain {
+  --el-tag-bg-color: var(--uiai-info-bg);
+  --el-tag-border-color: var(--uiai-info-border);
+  --el-tag-text-color: var(--uiai-info);
+  --el-tag-hover-color: var(--uiai-info-border);
 }
 
 /* 弹窗与抽屉：14px 圆角、overlay 阴影、标题 16px */

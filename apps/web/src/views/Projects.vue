@@ -45,7 +45,7 @@
         </el-table-column>
         <el-table-column v-if="!compact" label="密码" width="96">
           <template #default="{ row }">
-            <el-tag v-if="row.hasPassword" size="small" type="success" effect="plain">已配置</el-tag>
+            <el-tag v-if="row.hasPassword" size="small" type="success" effect="light">已配置</el-tag>
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>

@@ -158,6 +158,20 @@ req#2 的 `#9`/`#10` 曾在 2026-11-23 11:48 被引擎绕过前置保护提前�
 2. 工具条右对齐断言与内容边界（含 `padding-right: 24px`）比较，不得直接与卡片外边界比较。
 3. 390 档容器内滚动状态读 `.el-table .el-scrollbar__wrap` 的 `scrollWidth > clientWidth`；读 `.el-table__body-wrapper` 恒为 false，会误判。
 
+### 5.7 严重度与状态标签口径（2026-11-23 定，承接 req#3 第 8 条）
+
+用户核对 R2 截图提出配色问题：巡检任务页「异常/高危」列的「高危 N」为高饱和实底反白，与同页「部分成功」「成功」的浅底深字不一致。裁定：
+
+| 项 | 口径 |
+| --- | --- |
+| 适用范围 | 严重度（高危／中危／低危）与状态（成功／部分成功／失败／执行中／排队中）标签；异常列表页严重度列维持「色点 + 文字」，不改为标签 |
+| 配色 | 底色 `--uiai-<语义>-bg`、文字 `--uiai-<语义>`、边框 `--uiai-<语义>-border`；禁止高饱和实底反白与白底描边 |
+| 实现位置 | `styles.css` 的 `.el-tag.el-tag--<语义>` 组一次性声明，覆盖 Element Plus 的 `dark`／`plain` effect；模板 `effect` 统一写 `light`；不改布局与结构 |
+| 门禁 | `check-ui-rules.mjs` 第 ⑦ 组：`/inspections`、`/issues`、`/reports/<巡检ID>` 每个可见标签的底色／文字／边框须等于令牌值，任一处偏离即不通过 |
+| 证据 | `reports/tests/req-3-ui-continuation/after/`（inspections 1440/768/390 重采，旧批归档 `after/superseded-cc113e1/`）、`after/tag-tone/`（issues、projects、report-list 三档 + report、inspection-detail 1440） |
+
+提交随 `#13` 返修链，不另建任务；审查按上表逐类标签复核，含异常列表页严重度列。
+
 ## 6 验收与交接
 
 ### 6.1 令牌收敛门禁（架构师 2026-11-23 定，适用于 `#13`–`#15`）

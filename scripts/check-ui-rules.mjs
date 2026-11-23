@@ -1,13 +1,15 @@
 // 界面规则校验（壳层 + 概览 + 列表组）：node scripts/check-ui-rules.mjs --base-url <前端地址> --inspection-id <巡检ID>
-// 断言分组：
-//   ① 概览强制唯一 h1（28px/600）；项目管理/巡检任务/异常列表（req#3 R2）为唯一 h1；
+// 断言分组（与控制台输出的编号一致）：
+//   ① 页面标题与面包屑：概览、项目管理、巡检任务、异常列表（req#3 R2）为唯一 h1（28px/600）；
 //      其余页面按其当前标题（h1 或过渡期 .page-title）判定标题唯一与一致，待所属任务改为 h1 后置 titleStrict；
-//   ② 七条路由面包屑不重复当前页标题、详情页保留上级；
-//   ③ 概览 KPI：装饰元素三档为 0、四卡基线对齐、390 卡间距 16px、严重度色点取图表令牌且与语义色解耦；
-//   ④ 列表页表格规范：表头 44px/13px、行 48px、工具条位于卡片首行且操作右对齐到内容边界；
-//   ⑤ 响应式：768 隐藏次要列、390 表格在容器内滚动且页面无横向滚动；
-//   ⑥ 三态：空态（含两种空态与清除筛选）、加载骨架、错误重试；
-//   ⑦ 弹窗两段结构、抽屉三段结构与宽度（720px，窄屏近全屏）；
+//      七条路由面包屑不重复当前页标题、详情页保留上级；
+//   ② 概览 KPI：装饰元素三档为 0、四卡基线对齐、390 卡间距 16px、严重度色点取图表令牌且与语义色解耦；
+//   ③ 列表页表格规范：表头 44px/13px、行 48px、工具条位于卡片首行且操作右对齐到内容边界；
+//   ④ 响应式：768 隐藏次要列、390 表格在容器内滚动且页面无横向滚动；
+//   ⑤ 三态：空态（含两种空态与清除筛选）、加载骨架、错误重试；
+//   ⑥ 弹窗两段结构、抽屉三段结构与宽度（720px，窄屏近全屏）；
+//   ⑦ 标签口径：严重度与状态标签一律浅底深字，底色/文字/边框必须等于对应语义令牌，
+//      防止 effect="dark" 的实底反白回潮（req#3 第 8 条）；
 //   ⑧ 控件高度：实体按钮/输入/选择器 ≥40px，390 档 ≥44px。
 // 退出码：0 全部通过；1 参数缺失或存在不通过项。
 import { chromium } from 'playwright';
@@ -582,7 +584,60 @@ console.log('\n[check-ui-rules] ⑥ 弹窗两段结构与抽屉三段结构');
   }
 }
 
-console.log('\n[check-ui-rules] ⑦ 控件高度（按钮 / 选择器 / 弹窗内输入）');
+console.log('\n[check-ui-rules] ⑦ 标签口径（严重度/状态标签一律浅底深字）');
+/** 标签族 → 令牌；primary 无独立语义底，用主色浅底与柔和边框 */
+const TAG_FAMILIES = ['primary', 'success', 'warning', 'danger', 'info'];
+for (const path of ['/inspections', '/issues', `/reports/${inspectionId}`]) {
+  let tagFacts = null;
+  await withPage(1440, 900, async (page) => {
+    await goto(page, path);
+    tagFacts = await page.evaluate((families) => {
+      const probeValue = (token, prop) => {
+        const probe = document.createElement('span');
+        probe.style[prop] = `var(${token})`;
+        document.body.appendChild(probe);
+        const value = getComputedStyle(probe)[prop];
+        probe.remove();
+        return value;
+      };
+      const tokens = {};
+      for (const family of families) {
+        tokens[family] = {
+          bg: probeValue(`--uiai-${family}-bg`, 'backgroundColor'),
+          fg: probeValue(`--uiai-${family}`, 'color'),
+          border: probeValue(
+            family === 'primary' ? '--uiai-border-soft' : `--uiai-${family}-border`,
+            'borderTopColor',
+          ),
+        };
+      }
+      const tags = [...document.querySelectorAll('.el-tag')].filter((el) => el.getClientRects().length > 0);
+      const mismatched = [];
+      for (const el of tags) {
+        const family = families.find((f) => el.classList.contains(`el-tag--${f}`)) ?? 'info';
+        const style = getComputedStyle(el);
+        const expect = tokens[family];
+        const diff = [];
+        if (style.backgroundColor !== expect.bg) diff.push(`底色 ${style.backgroundColor}≠${expect.bg}`);
+        if (style.color !== expect.fg) diff.push(`文字 ${style.color}≠${expect.fg}`);
+        if (style.borderTopColor !== expect.border) diff.push(`边框 ${style.borderTopColor}≠${expect.border}`);
+        if (diff.length > 0) {
+          mismatched.push(`「${el.textContent.trim().slice(0, 12)}」${family}：${diff.join('；')}`);
+        }
+      }
+      return { total: tags.length, mismatched };
+    }, TAG_FAMILIES);
+  });
+  const { total, mismatched } = tagFacts ?? { total: 0, mismatched: [] };
+  check(
+    total > 0 && mismatched.length === 0,
+    `${path} 标签底色/文字/边框取语义令牌且无实底反白（${total} 个标签，偏离 ${mismatched.length} 处${
+      mismatched.length > 0 ? `：${mismatched.slice(0, 3).join(' | ')}` : ''
+    }）`,
+  );
+}
+
+console.log('\n[check-ui-rules] ⑧ 控件高度（按钮 / 选择器 / 弹窗内输入）');
 for (const [width, height, minSolid, minInput] of [
   [1440, 900, 40, 40],
   [390, 844, 44, 44],

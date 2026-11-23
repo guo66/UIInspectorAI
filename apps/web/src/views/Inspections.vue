@@ -76,7 +76,7 @@
             <span v-if="row.issueCount === 0" class="muted">0</span>
             <template v-else>
               <span class="text-danger">{{ row.issueCount }}</span>
-              <el-tag v-if="row.highCount" size="small" type="danger" effect="dark" class="inline-hint">
+              <el-tag v-if="row.highCount" size="small" type="danger" effect="light" class="inline-hint">
                 高危 {{ row.highCount }}
               </el-tag>
             </template>

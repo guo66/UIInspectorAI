@@ -20,7 +20,7 @@
         <el-card shadow="never" class="kpi">
           <div class="k">巡检状态</div>
           <div class="v">
-            <el-tag :type="statusType(report?.inspection.status)" effect="dark">
+            <el-tag :type="statusType(report?.inspection.status)" effect="light">
               {{ statusLabel(report?.inspection.status) }}
             </el-tag>
           </div>
@@ -54,7 +54,7 @@
         </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.status === 'success' ? 'success' : 'danger'" effect="plain">
+            <el-tag size="small" :type="row.status === 'success' ? 'success' : 'danger'" effect="light">
               {{ row.status === 'success' ? '成功' : '失败' }}
             </el-tag>
           </template>
@@ -64,7 +64,7 @@
         </el-table-column>
         <el-table-column label="异常" width="80">
           <template #default="{ row }">
-            <el-tag v-if="row.issueCount > 0" size="small" type="danger" effect="plain">{{ row.issueCount }}</el-tag>
+            <el-tag v-if="row.issueCount > 0" size="small" type="danger" effect="light">{{ row.issueCount }}</el-tag>
             <span v-else class="muted">0</span>
           </template>
         </el-table-column>
@@ -82,7 +82,7 @@
         <el-card shadow="never">
           <template #header>异常统计 · 按严重度</template>
           <el-space wrap size="large">
-            <el-tag v-for="item in report?.summary.bySeverity ?? []" :key="item.severity" :type="severityTag(item.severity)" effect="dark">
+            <el-tag v-for="item in report?.summary.bySeverity ?? []" :key="item.severity" :type="severityTag(item.severity)" effect="light">
               {{ SEVERITY_LABELS[item.severity] }} {{ item.count }}
             </el-tag>
           </el-space>
@@ -119,7 +119,7 @@
       <el-table :data="topIssues" empty-text="未发现异常" size="small">
         <el-table-column label="严重度" width="90">
           <template #default="{ row }">
-            <el-tag size="small" :type="severityTag(row.severity)" :effect="row.severity === 'high' ? 'dark' : 'light'">
+            <el-tag size="small" :type="severityTag(row.severity)" effect="light">
               {{ SEVERITY_LABELS[row.severity] }}
             </el-tag>
           </template>
