@@ -112,7 +112,7 @@
 ### A7.2 聚合回归与单测
 
 - 单测：`npm run test` **177/177**（9 个文件），其中提交判定新增 M1/M2 相关 6 例与 M3 采集契约 2 例（`aria-live="off"` 无条件跳过、反馈区选择器不得收窄；基线 169 例保持通过）。
-- 聚合脚本 `scripts/smoke-req1.mjs`：一次跑通 R9~R12 四套件并做多轮签名比对，命令 `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-req1.mjs --rounds 3`；结果见本文件 A7.4 与 `reports/tests/req-1-t8-final/smoke-req1.json`。
+- 聚合脚本 `scripts/smoke-req1.mjs`：一次跑通 R9~R12 四套件并做多轮签名比对，命令 `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-req1.mjs --rounds 3`；终跑 3 轮 157/157 全通、签名一致，结果见本文件 A7.4 与 `reports/tests/req-1-t8-final/smoke-req1.json`；旧版脚本的阻断轮与证据缺失记录见 A7.3 第 5 条。
 - 既有 8 条规则不回归：`smoke-stage3.mjs` 见 A7.4。
 
 ### A7.3 已知限制（未修复，如实登记）
@@ -121,10 +121,21 @@
 2. **点击路径 `aria-live="off"` 未对齐（设计 §9-8-10）**：`interaction/executor.ts` 的 `isLiveRegion` 仅判“存在 `aria-live` 属性”，未排除 `off`。本次 M3 只改提交路径采集脚本；点击路径需独立回归与 `smoke-click` 断言，列为下一轮候选修正。
 3. **前端展示相关（req#2/#3）**：四类能力在 Web 平台的展示（逐页证据、基线对比图、提交/点击步骤面板）属 req#2 `#6` 与 req#3 范围，**状态为「待 #6」**，本文件不作通过结论。
 4. **靶站机制验证不等同真实系统结论**：R9~R12 的实测均在演示靶站上完成，真实系统只做了接入与单页/8 页巡检（见 req#4 报告）。
+5. **聚合多轮跑的环境阻断记录（2026-11-23 实测）**：终跑前用旧版聚合脚本（无探活、失败只留断言名）在共享实例上出现过两类轮次异常：① 下一轮开始前后端不可达（子脚本 107~137ms 非零退出、探活失败），整轮未跑起来；② 后端探活健康但巡检未产出交互日志，点击套件 29/36。前者按「环境阻断」处理（不计入签名分母、整轮重跑并保留记录）；后者按真失败记（不重试、不标「含重试」）。据此聚合脚本已补：失败断言保留断言名与实际值（`failures[].detail`）、每轮开跑前探活后端与靶站并写入 JSON、阻断轮与可计轮分列。**旧记录中三条 M3 失败只有断言名、无实际值，按「证据缺失」处理，不据此推断原因**；修复后同环境单跑 `smoke-submit` 49/49、终跑 3 轮 157/157 全通（A7.4）。
 
 ### A7.4 全量脚本终跑
 
-<!-- TERMINAL_RUN_TABLE -->
+| 套件 | 断言数 | R1 | R2 | R3 |
+|---|---|---|---|---|
+| 视觉基线 R9 `smoke-visual.mjs` | 40 | 40/40 | 40/40 | 40/40 |
+| 接口结构 R11 `smoke-api-structure.mjs` | 32 | 32/32 | 32/32 | 32/32 |
+| 点击无响应 R10 `smoke-click.mjs` | 36 | 36/36 | 36/36 | 36/36 |
+| 表单提交 R12 `smoke-submit.mjs` | 49 | 49/49 | 49/49 | 49/49 |
+| 合计 | 157 | 157/157 | 157/157 | 157/157 |
+
+- 命令：`SMOKE_BASE=http://127.0.0.1:18071 MOCK_BASE=http://127.0.0.1:18073 node scripts/smoke-req1.mjs --rounds 3 --out reports/tests/req-1-t8-final/smoke-req1.json`（隔离后端 + 隔离靶站，端口由环境注入，AI 关闭）。
+- 结果：3 轮签名完全一致（`visual:40/40:0:0:0|api:32/32:0:10:1|click:36/36:0:6:3|submit:49/49:0:9:0`）；JSON 记 `signatureIdentical=true`、`usableRounds=[1,2,3]`、`blockedRounds=[]`；证据 `reports/tests/req-1-t8-final/smoke-req1.json`（含每轮 `/api/health` 探活与失败断言的断言名+实际值）。
+- 环境准备：终跑前后端以新数据目录重启（`DATA_DIR` 指向隔离目录），未观察到进程退出或端口占用；靶站以同实例重载 `seed/mock-site/server.mjs` 以服务新增 `/p5` 页。
 
 ---
 

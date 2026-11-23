@@ -3,6 +3,11 @@
 // 作用：一次跑通视觉(R9)、接口结构(R11)、点击无响应(R10)、表单提交(R12) 四类核心断言，
 //       汇总“命中数 / 零误报数 / 失败项”，并在多轮之间比对签名，用于交付前终跑。
 // 约束：地址一律由 SMOKE_BASE / MOCK_BASE 注入，不写死端口；子脚本自建并清理项目。
+// 证据粒度（设计 §7 第 8 条验收门）：失败断言的断言名与实际值/期望值一并保留（failures[].detail），
+//       不再只留断言名——只留名字按“证据缺失”处理，不得据此推断失败原因。
+// 故障分类（同门）：每轮开跑前探活后端 /api/health（并顺带探活靶站）并写入 JSON；探活失败、
+//       或子脚本极短（默认 <5s）非零退出，判「环境阻断」（blocked），不计入“多轮签名一致”的分母，
+//       须整轮重跑并保留记录。后端健康时「页面有、断言大面积失败」按真失败记，不重试、不标“含重试”。
 // 用法：
 //   SMOKE_BASE=http://<后端> MOCK_BASE=http://<靶站> node scripts/smoke-req1.mjs [--rounds 3]
 //     [--suites visual,api,click,submit] [--out reports/tests/<路径>.json]
@@ -67,9 +72,39 @@ const outPath = (() => {
 
 /** 子脚本单次运行超时（毫秒）：单脚本含多轮巡检，留足余量 */
 const CHILD_TIMEOUT_MS = Number(process.env.REQ1_CHILD_TIMEOUT_MS ?? 600_000);
+/** 非零退出且耗时低于该阈值视为「极短退出」，判环境阻断而非断言失败 */
+const BLOCKED_EXIT_MS = Number(process.env.REQ1_BLOCKED_EXIT_MS ?? 5_000);
+/** 探活超时（毫秒）；探活允许重试，避免巡检收尾瞬间的短暂拥塞被误判为环境阻断 */
+const PROBE_TIMEOUT_MS = Number(process.env.REQ1_PROBE_TIMEOUT_MS ?? 5_000);
+/** 探活尝试次数（含首次） */
+const PROBE_ATTEMPTS = Number(process.env.REQ1_PROBE_ATTEMPTS ?? 3);
 
 const HIT_PATTERN = /命中|high/;
 const ZERO_FP_PATTERN = /零误报|不误报|零[^\s]*缺陷|不回归|零交互/;
+
+/** 探活：返回状态与耗时，异常时保留错误码；失败重试 PROBE_ATTEMPTS 次再判，避免瞬时拥塞误判 */
+async function probe(label, url, attempts = PROBE_ATTEMPTS) {
+  let last = { label, url, ok: false, status: 0, latencyMs: 0 };
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const startedAt = Date.now();
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+      return { label, url, ok: res.ok, status: res.status, latencyMs: Date.now() - startedAt, attempts: attempt };
+    } catch (err) {
+      last = {
+        label,
+        url,
+        ok: false,
+        status: 0,
+        error: String(err?.cause?.code ?? err?.name ?? err),
+        latencyMs: Date.now() - startedAt,
+        attempts: attempt,
+      };
+      if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 1_500));
+    }
+  }
+  return last;
+}
 
 function runSuite(suite) {
   const startedAt = Date.now();
@@ -87,6 +122,13 @@ function runSuite(suite) {
   const failed = lines.filter((line) => /^FAIL\s{2}/.test(line));
   const summaryLine = lines.find((line) => /^=====\s*\d+\/\d+\s*通过\s*=====/.test(line)) ?? '';
   const summaryMatch = summaryLine.match(/(\d+)\/(\d+)/);
+  // 失败行格式：`FAIL  <断言名>  -> <实际值 JSON>`；detail 保留 `->` 之后的全部内容，
+  // 缺失时回落到整行，保证每条失败都有可判读的实际值（门要求：不得只留断言名）
+  const failures = failed.map((line) => {
+    const body = line.replace(/^FAIL\s{2}/, '');
+    const parts = body.split(/\s+->\s+/);
+    return { name: parts[0].trim(), detail: parts.length > 1 ? parts.slice(1).join(' -> ') : body.trim() };
+  });
   return {
     key: suite.key,
     name: suite.name,
@@ -99,7 +141,10 @@ function runSuite(suite) {
     fail: failed.length,
     hits: passed.filter((line) => HIT_PATTERN.test(line)).length,
     zeroFalsePositive: passed.filter((line) => ZERO_FP_PATTERN.test(line)).length,
-    failedNames: failed.map((line) => line.replace(/^FAIL\s{2}/, '').split(/\s+->\s+/)[0].trim()),
+    /** 失败断言名（兼容旧读法） */
+    failedNames: failures.map((item) => item.name),
+    /** 失败断言名 + 实际值/期望值（证据粒度要求） */
+    failures,
     tail: lines.slice(-3).join(' ').slice(0, 300),
   };
 }
@@ -107,15 +152,32 @@ function runSuite(suite) {
 const roundResults = [];
 for (let round = 1; round <= rounds; round += 1) {
   console.log(`\n===== 第 ${round}/${rounds} 轮 =====`);
+  const health = await probe('backend', `${SMOKE_BASE}/api/health`);
+  const mockHealth = await probe('mock', `${MOCK_BASE}/api/mock/layout`);
+  console.log(
+    `  探活 后端=${health.ok ? `ok(${health.status})` : `失败(${health.status || health.error})`}`
+    + ` 靶站=${mockHealth.ok ? `ok(${mockHealth.status})` : `失败(${mockHealth.status || mockHealth.error})`}`,
+  );
+  if (!health.ok) console.log('  ⚠ 后端探活失败：本轮按「环境阻断」记录，不计入签名分母');
   const results = [];
   for (const suite of suites) {
     process.stdout.write(`  → ${suite.name}（${suite.script}）...`);
     const result = runSuite(suite);
     console.log(` ${result.pass}/${result.total}${result.fail ? ` ✗${result.fail}` : ' ✓'} ${Math.round(result.durationMs / 1000)}s`);
     if (result.timedOut) console.log('    注意：子脚本超时被终止');
+    for (const failure of result.failures) console.log(`    FAIL ${failure.name}  -> ${failure.detail}`);
     results.push(result);
   }
-  roundResults.push(results);
+  // 阻断判定：探活失败；或某套件非零退出且耗时极短（进程/端口层面的整体崩塌，而非断言失败）
+  const shortExits = results.filter((r) => r.exitCode !== 0 && r.durationMs < BLOCKED_EXIT_MS);
+  const blocked = !health.ok || shortExits.length > 0;
+  if (blocked) {
+    const reason = !health.ok
+      ? `后端探活失败（${health.status || health.error}）`
+      : `极短退出（${shortExits.map((r) => `${r.script} exit=${r.exitCode} ${r.durationMs}ms`).join(', ')}）`;
+    console.log(`  ⚠ 本轮判为「环境阻断」：${reason}；需整轮重跑，记录保留`);
+  }
+  roundResults.push({ round, health, mockHealth, suites: results, blocked });
 }
 
 const signatureOf = (results) =>
@@ -123,10 +185,12 @@ const signatureOf = (results) =>
     .map((r) => `${r.key}:${r.pass}/${r.total}:${r.fail}:${r.hits}:${r.zeroFalsePositive}`)
     .join('|');
 
-const signatures = roundResults.map(signatureOf);
-const identical = signatures.every((sig) => sig === signatures[0]);
+const usableRounds = roundResults.filter((r) => !r.blocked);
+const blockedRounds = roundResults.filter((r) => r.blocked);
+const signatures = usableRounds.map((r) => signatureOf(r.suites));
+const identical = signatures.length > 0 && signatures.every((sig) => sig === signatures[0]);
 
-const last = roundResults[roundResults.length - 1];
+const last = (usableRounds[usableRounds.length - 1] ?? roundResults[roundResults.length - 1]).suites;
 const totals = last.reduce(
   (acc, r) => ({
     total: acc.total + r.total,
@@ -150,8 +214,9 @@ console.log(
   `${'合计'.padEnd(14)} ${String(totals.total).padStart(5)} ${String(totals.pass).padStart(5)} `
   + `${String(totals.fail).padStart(5)} ${String(totals.hits).padStart(6)} ${String(totals.zeroFalsePositive).padStart(8)}`,
 );
-console.log(`\n签名（${rounds} 轮）：`);
-for (const [idx, sig] of signatures.entries()) console.log(`  R${idx + 1}: ${sig}`);
+console.log(`\n签名（有效轮 ${usableRounds.length}/${rounds} 轮；阻断轮 ${blockedRounds.length} 轮不计入）：`);
+for (const [idx, sig] of signatures.entries()) console.log(`  R${usableRounds[idx].round}: ${sig}`);
+for (const r of blockedRounds) console.log(`  R${r.round}: 环境阻断（不计入签名）`);
 console.log(`签名一致：${identical ? '是' : '否'}`);
 
 const failedSuites = last.filter((r) => r.fail > 0 || r.exitCode !== 0);
@@ -159,6 +224,7 @@ if (failedSuites.length > 0) {
   console.log('\n失败项：');
   for (const r of failedSuites) {
     console.log(` - ${r.name}（exit=${r.exitCode}）：${r.failedNames.join(' | ') || r.tail}`);
+    for (const failure of r.failures) console.log(`   实际值：${failure.name}  -> ${failure.detail}`);
   }
 }
 
@@ -170,6 +236,11 @@ const output = {
   suites: suites.map((s) => s.key),
   signatures,
   signatureIdentical: identical,
+  usableRounds: usableRounds.map((r) => r.round),
+  blockedRounds: blockedRounds.map((r) => ({
+    round: r.round,
+    reason: !r.health.ok ? `health:${r.health.status || r.health.error}` : 'short-exit',
+  })),
   totals,
   perSuite: last,
   roundDetails: roundResults,
@@ -180,6 +251,10 @@ if (outPath) {
   console.log(`JSON 已写入 ${outPath}`);
 }
 
-const ok = identical && totals.fail === 0 && last.every((r) => r.exitCode === 0);
+const ok = identical
+  && blockedRounds.length === 0
+  && usableRounds.length === rounds
+  && totals.fail === 0
+  && last.every((r) => r.exitCode === 0);
 console.log(`\n===== ${ok ? '聚合通过' : '聚合未通过'} =====`);
 process.exit(ok ? 0 : 1);
