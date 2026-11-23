@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ConsoleEntry, DomSummary, InteractionStepLog, RawIssue } from '@uiai/shared';
-import { classifySubmit } from '../src/modules/interaction/submit.js';
+import type { ConsoleEntry, DomSummary, InteractionStepLog, NetworkEntry, RawIssue } from '@uiai/shared';
+import { classifySubmit, diffLiveText, isNavigationFacts, pickSubmitRequest } from '../src/modules/interaction/submit.js';
 import { runRules, rules } from '../src/modules/rules/index.js';
 import type { RuleContext } from '../src/modules/rules/types.js';
 
@@ -263,5 +263,118 @@ describe('R12 表单提交规则', () => {
     expect(Buffer.byteLength(JSON.stringify(evidence), 'utf8')).toBeLessThanOrEqual(4096);
     expect(issues[0].bbox).toEqual({ x: 24, y: 200, width: 96, height: 32 });
     expect(issues[0].selector).toBe('#submit-error');
+  });
+
+  it('unobservable（整页提交/导航）不产出缺陷', () => {
+    const issues = submitIssues(
+      runRules(
+        ctx({
+          interactions: [
+            submitLog({ outcome: 'unobservable', reason: 'navigation_after_submit', request: { navigation: true } }),
+          ],
+        }),
+      ),
+    );
+    expect(issues).toHaveLength(0);
+  });
+});
+
+describe('提交请求选择（审查 B1 / 设计 §9-8 ①）', () => {
+  const origin = 'http://127.0.0.1:18072';
+  const entry = (over: Partial<NetworkEntry>): NetworkEntry =>
+    ({ url: `${origin}/api/submit-ok`, resourceType: 'fetch', ...over }) as NetworkEntry;
+
+  it('POST 200 + 无关跨域失败 → 选中成功请求（不误判 request-failed）', () => {
+    const picked = pickSubmitRequest(
+      [
+        entry({ method: 'POST', status: 200 }),
+        { url: 'http://127.0.0.1:1/__probe', resourceType: 'fetch', failure: 'net::ERR_UNSAFE_PORT' } as NetworkEntry,
+      ],
+      origin,
+    );
+    expect(picked).toMatchObject({ url: `${origin}/api/submit-ok`, method: 'POST', status: 200 });
+    expect(picked?.failure).toBeUndefined();
+  });
+
+  it('只有同源写方法请求失败 → 选中失败请求（S7 依据）', () => {
+    const picked = pickSubmitRequest(
+      [entry({ method: 'POST', failure: 'net::ERR_CONNECTION_RESET' })],
+      origin,
+    );
+    expect(picked?.failure).toBe('net::ERR_CONNECTION_RESET');
+  });
+
+  it('首个写方法请求待响应 + 后续成功响应 → 仍取首个（S2 不被后续响应掩盖）', () => {
+    const picked = pickSubmitRequest(
+      [
+        entry({ method: 'POST', url: `${origin}/api/submit-slow` }),
+        entry({ method: 'POST', url: `${origin}/api/submit-ok`, status: 200 }),
+      ],
+      origin,
+    );
+    expect(picked).toMatchObject({ url: `${origin}/api/submit-slow`, method: 'POST' });
+    expect(picked?.status).toBeUndefined();
+  });
+
+  it('跨域失败请求单独出现时不作为提交请求', () => {
+    const picked = pickSubmitRequest(
+      [{ url: 'http://127.0.0.1:1/__probe', resourceType: 'fetch', failure: 'net::ERR_UNSAFE_PORT' } as NetworkEntry],
+      origin,
+    );
+    expect(picked).toBeUndefined();
+  });
+
+  it('写方法优先于 GET，GET 仅在无写请求时兜底', () => {
+    const picked = pickSubmitRequest(
+      [
+        entry({ method: 'GET', status: 200, url: `${origin}/api/list` }),
+        entry({ method: 'POST', status: 201, url: `${origin}/api/submit-ok` }),
+      ],
+      origin,
+    );
+    expect(picked).toMatchObject({ url: `${origin}/api/submit-ok`, method: 'POST', status: 201 });
+  });
+});
+
+describe('live 文本差分（审查 B2 / 设计 §9-8 ②）', () => {
+  it('静态文案未变化 → 不计反馈（no-feedback 前提）', () => {
+    expect(diffLiveText('上次保存成功（旧提示）', '上次保存成功（旧提示）')).toMatchObject({
+      kind: 'none',
+      changed: false,
+    });
+  });
+
+  it('空 → 成功文案 → success 且 changed', () => {
+    expect(diffLiveText('', '保存成功')).toMatchObject({ kind: 'success', changed: true, text: '保存成功' });
+  });
+
+  it('文案变化为错误提示 → error 且 explicitError', () => {
+    expect(diffLiveText('', '提交失败：金额不能为空')).toMatchObject({
+      kind: 'error',
+      changed: true,
+      explicitError: true,
+    });
+  });
+
+  it('文案被清空不算反馈', () => {
+    expect(diffLiveText('旧提示', '')).toMatchObject({ kind: 'none', changed: false });
+  });
+});
+
+describe('整页提交判定（设计 §9-7）', () => {
+  it('document 请求 → 视为整页导航', () => {
+    expect(isNavigationFacts({ documentRequest: true, urlChanged: false, requestSent: false })).toBe(true);
+  });
+
+  it('URL 变化且无 xhr 提交 → 视为整页导航', () => {
+    expect(isNavigationFacts({ documentRequest: false, urlChanged: true, requestSent: false })).toBe(true);
+  });
+
+  it('URL 变化但有 xhr 提交（SPA）→ 不按整页导航处理', () => {
+    expect(isNavigationFacts({ documentRequest: false, urlChanged: true, requestSent: true })).toBe(false);
+  });
+
+  it('无 document 请求且 URL 未变 → 正常判定', () => {
+    expect(isNavigationFacts({ documentRequest: false, urlChanged: false, requestSent: true })).toBe(false);
   });
 });

@@ -426,9 +426,9 @@ export async function runInteractionSteps(input: RunInteractionInput): Promise<R
       });
       await page.evaluate(STOP_SCRIPT).catch(() => undefined);
       log.push(submitLog);
-      if (submitLog.signals?.routeChanged) {
+      if (submitLog.signals?.routeChanged || submitLog.outcome === 'unobservable') {
         navigated = true;
-        logger.info({ routePath, selector: step.selector }, '提交后路由变化，本页后续步骤停止');
+        logger.info({ routePath, selector: step.selector }, '提交后页面导航（或整页提交），本页后续步骤停止');
       }
       continue;
     }

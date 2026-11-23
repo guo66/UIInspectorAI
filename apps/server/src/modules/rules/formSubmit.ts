@@ -11,7 +11,7 @@ import type { Rule, RuleContext } from './types.js';
 /** 单页最多上报条数（避免多个表单重复刷屏） */
 const MAX_PER_PAGE = 2;
 
-/** 上报与严重度映射：不在表内的 outcome（ok/error-shown/skipped/refused）不产出缺陷 */
+/** 上报与严重度映射：不在表内的 outcome（ok/error-shown/skipped/refused/unobservable）不产出缺陷 */
 const OUTCOME_RULES: Partial<Record<string, { severity: 'high' | 'medium'; title: string; detail: string }>> = {
   'no-request': {
     severity: 'high',
@@ -67,6 +67,7 @@ export const formSubmitRule: Rule = {
     const hits = log.filter(
       (entry) =>
         entry.type === 'submit' &&
+        entry.outcome !== 'unobservable' &&
         OUTCOME_RULES[entry.outcome] !== undefined &&
         !factContradicts(entry),
     );

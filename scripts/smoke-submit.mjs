@@ -51,7 +51,13 @@ async function call(method, url, body) {
 
 const createdProjectIds = [];
 
-async function createProject(steps, submitEnabled = true) {
+const DEFAULT_ROUTES = [
+  { name: '提交正常', path: '/submit-ok' },
+  { name: '提交异常', path: '/submit-broken' },
+];
+
+async function createProject(steps, options = {}) {
+  const { submitEnabled = true, routes = DEFAULT_ROUTES } = options;
   const body = {
     name: `T6-提交验证-${randomUUID().slice(0, 8)}`,
     baseUrl: MOCK,
@@ -59,10 +65,7 @@ async function createProject(steps, submitEnabled = true) {
     loginType: 'form',
     username: 'demo',
     password: 'demo123',
-    routes: [
-      { name: '提交正常', path: '/submit-ok' },
-      { name: '提交异常', path: '/submit-broken' },
-    ],
+    routes,
     aiEnabled: false,
   };
   if (steps) body.interactionConfig = { submitEnabled, steps };
@@ -84,7 +87,7 @@ async function waitInspection(inspectionId) {
   throw new Error(`巡检未在超时内结束：${JSON.stringify(progress)}`);
 }
 
-async function runRound(projectId) {
+async function runRound(projectId, options = {}) {
   const started = await call('POST', `/api/projects/${projectId}/inspections`);
   if (started.status !== 202) throw new Error(`发起巡检失败：${started.status}`);
   const inspectionId = started.json.data.inspectionId;
@@ -92,17 +95,23 @@ async function runRound(projectId) {
   const detail = await call('GET', `/api/inspections/${inspectionId}`);
   const issuesRes = await call('GET', `/api/issues?inspectionId=${inspectionId}&limit=200`);
   const pages = detail.json?.data?.pages ?? [];
-  const issues = issuesRes.json?.data ?? [];
-  const broken = pages.find((p) => p.routeName === '提交异常');
+  const allIssues = issuesRes.json?.data ?? [];
+  // 目标页面：显式 routeName > “提交异常” > 首屏（单路由项目）
+  const broken =
+    pages.find((p) => p.routeName === (options.routeName ?? '提交异常'))
+    ?? pages.find((p) => p.routeName === '提交异常')
+    ?? pages[0];
   const okPage = pages.find((p) => p.routeName === '提交正常');
   const submitLogs = (broken?.interactionLog ?? []).filter((entry) => entry.type === 'submit');
   const allSubmitLogs = pages.flatMap((page) => (page.interactionLog ?? []).filter((entry) => entry.type === 'submit'));
-  const formIssues = issues.filter((i) => i.type === 'form-submit');
+  const formIssues = allIssues.filter(
+    (issue) => issue.type === 'form-submit' && (!broken || issue.pageResultId === broken.id),
+  );
   console.log(
     `[round] status=${progress?.status} 提交步骤=${submitLogs.map((e) => `${e.selector}:${e.outcome}`).join(',') || '-'} `
     + `form-submit=${formIssues.length}`,
   );
-  return { inspectionId, progress, pages, issues, broken, okPage, submitLogs, allSubmitLogs, formIssues };
+  return { inspectionId, progress, pages, issues: allIssues, broken, okPage, submitLogs, allSubmitLogs, formIssues };
 }
 
 const issueDetail = async (id) => (await call('GET', `/api/issues/${id}`)).json?.data ?? {};
@@ -179,6 +188,54 @@ try {
         log.feedback?.kind === 'error' && log.feedback?.explicitError === true, log.feedback);
     }
   }
+
+  /* ---------- 5b. 审查 B1：成功提交 + 无关跨域失败请求 → ok 且零缺陷 ---------- */
+  const noiseProject = await createProject(
+    [{ type: 'submit', selector: '#submit-noise', label: '提交-噪声', routePath: '/submit-noise' }],
+    { routes: [{ name: '提交噪声', path: '/submit-noise' }] },
+  );
+  const noiseRound = await runRound(noiseProject.id, { routeName: '提交噪声' });
+  const noiseLog = noiseRound.submitLogs[0] ?? {};
+  check('B1 无关失败请求不抢占：outcome=ok', noiseLog.outcome === 'ok', noiseLog);
+  check('B1 记录的是成功提交请求而非无关失败',
+    noiseLog.request?.status === 200 && !noiseLog.request?.failure, noiseLog.request);
+  check('B1 零 form-submit 缺陷（无 request-failed 误报）', noiseRound.formIssues.length === 0, noiseRound.formIssues.length);
+
+  /* ---------- 5c. 审查 B2：静态 live 文案 + 无 UI 变化 → no-feedback / error-no-feedback ---------- */
+  const staleProject = await createProject(
+    [
+      { type: 'submit', selector: '#submit-stale', label: '提交-旧成功提示', routePath: '/submit-stale' },
+      { type: 'submit', selector: '#submit-stale-err', label: '提交-旧失败提示', routePath: '/submit-stale' },
+    ],
+    { routes: [{ name: '提交旧提示', path: '/submit-stale' }] },
+  );
+  const staleRound = await runRound(staleProject.id, { routeName: '提交旧提示' });
+  const staleOutcomes = staleRound.submitLogs.map((entry) => entry.outcome);
+  check('B2 静态成功文案 + 200 无变化 → no-feedback', staleOutcomes[0] === 'no-feedback', staleRound.submitLogs[0]);
+  check('B2 静态错误文案 + 400 无变化 → error-no-feedback', staleOutcomes[1] === 'error-no-feedback', staleRound.submitLogs[1]);
+  check('B2 两步均未把静态文案当反馈（feedback.kind=none）',
+    staleRound.submitLogs.every((entry) => entry.feedback?.kind === 'none'),
+    staleRound.submitLogs.map((entry) => entry.feedback));
+  check('B2 两步各命中 1 条 high form-submit',
+    staleRound.formIssues.length === 2 && staleRound.formIssues.every((issue) => issue.severity === 'high'), {
+      count: staleRound.formIssues.length,
+      severity: staleRound.formIssues.map((issue) => issue.severity),
+    });
+
+  /* ---------- 5d. 设计 §9-7：整页表单提交 → unobservable 且零缺陷 ---------- */
+  const navProject = await createProject(
+    [{ type: 'submit', selector: '#submit-nav', label: '提交-整页', routePath: '/submit-nav' }],
+    { routes: [{ name: '提交导航', path: '/submit-nav' }] },
+  );
+  const navRound = await runRound(navProject.id, { routeName: '提交导航' });
+  const navLog = navRound.submitLogs[0] ?? {};
+  check('整页表单提交记 outcome=unobservable', navLog.outcome === 'unobservable', navLog);
+  check('整页提交 reason=navigation_after_submit 且 request.navigation=true',
+    navLog.reason === 'navigation_after_submit' && navLog.request?.navigation === true, {
+      reason: navLog.reason,
+      request: navLog.request,
+    });
+  check('整页提交零 form-submit 缺陷（不判 no-request）', navRound.formIssues.length === 0, navRound.formIssues.length);
 
   /* ------------------------- 6. 单页最多 2 条 ------------------------- */
   const capProject = await createProject([

@@ -313,10 +313,12 @@ export const SUBMIT_OUTCOMES = [
   'no-feedback',
   'error-no-feedback',
   'request-failed',
+  /** 整页表单提交/导航后响应与反馈不可观测：不判 S1~S7，也不产生缺陷（设计 §9-7） */
+  'unobservable',
 ] as const;
 export type SubmitOutcome = (typeof SUBMIT_OUTCOMES)[number];
 
-/** 步骤记录的 outcome 允许值：点击结论（responded/no-response/skipped/refused）与提交结论（S1~S7）的并集，no-response 两类共用 */
+/** 步骤记录的 outcome 允许值：点击结论（responded/no-response/skipped/refused）与提交结论（S1~S7 + unobservable）的并集，no-response 两类共用 */
 export const STEP_OUTCOMES = [
   'responded',
   'no-response',
@@ -328,6 +330,7 @@ export const STEP_OUTCOMES = [
   'no-feedback',
   'error-no-feedback',
   'request-failed',
+  'unobservable',
 ] as const;
 export type StepOutcome = (typeof STEP_OUTCOMES)[number];
 
@@ -349,6 +352,8 @@ export const INTERACTION_SKIP_REASONS = [
   'probe_error',
   'page_closed',
   'previous_step_navigated',
+  /** 提交后发生整页导航（document 请求或 URL 变化且无 xhr 提交），响应与反馈不可观测 */
+  'navigation_after_submit',
 ] as const;
 export type InteractionSkipReason = (typeof INTERACTION_SKIP_REASONS)[number];
 
@@ -376,6 +381,8 @@ export const SubmitRequestInfoSchema = z.object({
   durationMs: z.number().int().min(0).optional(),
   /** 请求失败原因（连接错误/被中断），对应 S7 */
   failure: z.string().max(120).optional(),
+  /** 该次提交是否触发了整页导航（document 请求/URL 变化且无 xhr），对应 unobservable */
+  navigation: z.boolean().optional(),
 });
 export type SubmitRequestInfo = z.infer<typeof SubmitRequestInfoSchema>;
 

@@ -286,7 +286,6 @@ const CLIPPED = LAYOUT('推广位', `
 `);
 
 /* -------------------- req#1 T6：表单提交靶页（S1~S4 各一例） -------------------- */
-
 // 正常提交：POST 200 后展示成功反馈（S6 零误报）
 const SUBMIT_OK = LAYOUT('提交正常', `
 <h1>订单提交 <span class="badge">正常</span></h1>
@@ -352,6 +351,63 @@ document.getElementById('submit-error').addEventListener('click', function () {
     });
 });
 </script>
+`);
+
+/* --------------- req#1 T6 返修靶页：B1/B2/P1 三个回归对照（不报缺陷） --------------- */
+
+// B1 复现（审查 node #76）：成功提交同时存在无关的跨域失败请求，不得判 request-failed
+const SUBMIT_NOISE = LAYOUT('提交（带无关失败请求）', `
+<h1>订单提交 <span class="badge">噪声对照</span></h1>
+<div class="card" style="max-width:520px">
+  <div class="k">说明</div>
+  <p class="hint">点击提交会 POST 成功并写入反馈，同时发出一条跨域探针请求（必然失败）；该无关失败不得抢占提交判定。</p>
+  <div style="margin-top:8px"><button id="submit-noise" class="primary" type="button">提交订单</button></div>
+  <div id="result" role="status" aria-live="polite" style="margin-top:12px;font-size:13px"></div>
+</div>
+<script>
+document.getElementById('submit-noise').addEventListener('click', function () {
+  // 无关探针：端口 1 不可用（ERR_UNSAFE_PORT），且与提交跨域
+  fetch('http://127.0.0.1:1/__probe').catch(function () {});
+  fetch('/api/submit-ok', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    .then(function (res) { return res.json().catch(function () { return {}; }); })
+    .then(function (data) { document.getElementById('result').textContent = (data && data.message) || '保存成功'; })
+    .catch(function () {});
+});
+</script>
+`);
+
+// B2 复现（审查 node #76）：页面预置静态 live 文案，提交只发请求不改 UI，不得判 ok/有反馈
+const SUBMIT_STALE = LAYOUT('提交（预置旧提示）', `
+<h1>订单提交 <span class="badge">静态提示对照</span></h1>
+<div class="card" style="max-width:520px">
+  <div class="k" style="margin-top:8px">上次保存成功（旧提示）</div>
+  <div id="stale-ok" role="status" aria-live="polite" style="font-size:13px">上次保存成功（旧提示）</div>
+  <div style="margin-top:8px"><button id="submit-stale" type="button">提交（静默成功）</button></div>
+  <div class="k" style="margin-top:16px">上次提交失败：金额不能为空</div>
+  <div id="stale-err" role="status" aria-live="polite" style="font-size:13px">上次提交失败：金额不能为空</div>
+  <div style="margin-top:8px"><button id="submit-stale-err" type="button">提交（静默失败）</button></div>
+  <p class="hint">两个按钮都不修改任何 live 区域文本；静态旧提示不得算作本次提交的反馈。</p>
+</div>
+<script>
+document.getElementById('submit-stale').addEventListener('click', function () {
+  fetch('/api/submit-ok', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    .then(function () {}).catch(function () {});
+});
+document.getElementById('submit-stale-err').addEventListener('click', function () {
+  fetch('/api/submit-invalid', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    .then(function () {}).catch(function () {});
+});
+</script>
+`);
+
+// P1/§9-7 复现：经典整页表单 POST（document 导航、无 xhr）→ unobservable，不产生缺陷
+const SUBMIT_NAV = LAYOUT('提交（整页表单）', `
+<h1>订单提交 <span class="badge">整页提交</span></h1>
+<form method="post" action="/api/submit-nav-ok" class="card" style="max-width:520px">
+  <div class="k">说明</div>
+  <p class="hint">整页表单 POST：提交后页面跳转，响应与反馈不可观测，不应判为“未发出请求”。</p>
+  <div style="margin-top:8px"><button id="submit-nav" class="primary" type="submit">提交订单</button></div>
+</form>
 `);
 
 /* ------------- req#1 T4：接口响应结构缺陷页（每页只触发一类判定） ------------- */
@@ -463,7 +519,7 @@ function html(res, body, status = 200) {
 const PROTECTED = new Set([
   '/dashboard', '/orders', '/reports', '/settings', '/overlap', '/empty', '/clipped', '/slow', '/layout',
   '/api-broken', '/api-invalid', '/api-empty-body', '/api-html-body', '/api-large', '/no-response',
-  '/submit-ok', '/submit-broken',
+  '/submit-ok', '/submit-broken', '/submit-noise', '/submit-stale', '/submit-nav',
 ]);
 
 const server = http.createServer((req, res) => {
@@ -532,6 +588,13 @@ const server = http.createServer((req, res) => {
     req.on('end', () => json(res, 400, { ok: false, message: '金额不能为空' }));
     return;
   }
+  if (pathname === '/api/submit-nav-ok' && req.method === 'POST') {
+    // 整页表单 POST 的落地页（document 导航）：提交结果不可观测
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => html(res, LAYOUT('提交完成', '<h1>提交完成</h1><p class="hint">整页表单提交已完成（本页为导航落地页）。</p>')));
+    return;
+  }
 
   // 视觉比对靶页变体切换（供冒烟脚本使用，不要求登录态）
   if (pathname === '/api/mock/layout') {
@@ -578,6 +641,9 @@ const server = http.createServer((req, res) => {
   if (pathname === '/layout') return html(res, LAYOUT_PAGE());
   if (pathname === '/submit-ok') return html(res, SUBMIT_OK);
   if (pathname === '/submit-broken') return html(res, SUBMIT_BROKEN);
+  if (pathname === '/submit-noise') return html(res, SUBMIT_NOISE);
+  if (pathname === '/submit-stale') return html(res, SUBMIT_STALE);
+  if (pathname === '/submit-nav') return html(res, SUBMIT_NAV);
   if (pathname === '/api-broken') return html(res, API_BROKEN);
   if (pathname === '/api-invalid') return html(res, API_INVALID);
   if (pathname === '/api-empty-body') return html(res, API_EMPTY_BODY);
@@ -611,5 +677,5 @@ server.listen(PORT, HOST, () => {
   console.log('[mock-site] 视觉比对变体：GET/POST /api/mock/layout {variant:1|2}');
   console.log('[mock-site] 接口结构缺陷页：/api-broken /api-invalid /api-empty-body /api-html-body /api-large');
   console.log('[mock-site] 交互巡检页：/no-response（#btn-save/#btn-disabled/#btn-dead/#btn-network/#btn-route/#btn-danger-text）');
-  console.log('[mock-site] 表单提交页：/submit-ok（#submit-normal）、/submit-broken（#submit-dead/#submit-hang/#submit-silent/#submit-error）');
+  console.log('[mock-site] 表单提交页：/submit-ok（#submit-normal）、/submit-broken（#submit-dead/#submit-hang/#submit-silent/#submit-error）、/submit-noise（#submit-noise）、/submit-stale（#submit-stale/#submit-stale-err）、/submit-nav（#submit-nav）');
 });
