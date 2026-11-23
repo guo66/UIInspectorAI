@@ -1,5 +1,6 @@
 // 壳层与控件规则校验：node scripts/check-ui-rules.mjs --base-url <前端地址> --inspection-id <巡检ID>
-// 断言：① 七条路由均存在唯一 h1（28px/600），面包屑不重复当前页标题且详情页保留上级；
+// 断言：① 概览存在唯一 h1（28px/600），其余六页按其当前标题（h1 或过渡期 .page-title）判定标题存在与唯一；
+//       七条路由的面包屑均不重复当前页标题，详情页保留上级；
 //       ② KPI 卡内无迷你趋势柱与装饰图标（三档为 0）、四卡基线对齐、390 档卡间距 16px；
 //       ③ 环形图严重度色板取 --uiai-chart-high/medium/low；
 //       ④ 按钮/输入高度 ≥40px，窄屏（390）实体操作 ≥44px；⑤ 三档无页面级横向滚动。
@@ -168,8 +169,12 @@ for (const route of ROUTES) {
       `${route.path} 标题为「${current}」（期望「${route.name}」；h1 改造待该页所属任务）`,
     );
   }
-  const repeats = shell.breadcrumb.includes(shell.title) && shell.title.length > 0;
-  check(!repeats, `${route.path} 面包屑「${shell.breadcrumb}」不重复当前页标题`);
+  // 面包屑重复判定必须基于页面实际标题：概览为 h1，其余六页在改为 h1 前为 .page-title，
+  // 若标题取不到则断言会空转，故先校验标题存在再比对
+  const currentTitle = shell.title || shell.legacyTitle;
+  check(currentTitle.length > 0, `${route.path} 存在页面标题（h1 或过渡期 .page-title）`);
+  const repeats = currentTitle.length > 0 && shell.breadcrumb.includes(currentTitle);
+  check(!repeats, `${route.path} 面包屑「${shell.breadcrumb}」不重复当前页标题「${currentTitle}」`);
   if (route.parent) {
     check(shell.breadcrumb.includes(route.parent), `${route.path} 面包屑保留上级「${route.parent}」`);
   }
