@@ -166,11 +166,15 @@ req#2 的 `#9`/`#10` 曾在 2026-11-23 11:48 被引擎绕过前置保护提前�
 | --- | --- |
 | 适用范围 | 严重度（高危／中危／低危）与状态（成功／部分成功／失败／执行中／排队中）标签；异常列表页严重度列维持「色点 + 文字」，不改为标签 |
 | 配色 | 底色 `--uiai-<语义>-bg`、文字 `--uiai-<语义>`、边框 `--uiai-<语义>-border`；禁止高饱和实底反白与白底描边 |
-| 实现位置 | `styles.css` 的 `.el-tag.el-tag--<语义>` 组一次性声明，覆盖 Element Plus 的 `dark`／`plain` effect；模板 `effect` 统一写 `light`；不改布局与结构 |
+| 实现位置 | `styles.css` 的 `.el-tag.el-tag--<语义>` 组一次性声明，覆盖 Element Plus 的 `dark`／`plain` 变体；约束落在**计算样式**，模板 `effect` 属性不构成约束（见下「模板 effect 口径」）；改布局与结构不在本口径内 |
 | 门禁 | `check-ui-rules.mjs` 第 ⑦ 组：`/inspections`、`/issues`、`/reports/<巡检ID>` 每个可见标签的底色／文字／边框须等于令牌值，任一处偏离即不通过 |
-| 证据 | `reports/tests/req-3-ui-continuation/after/`（inspections 1440/768/390 重采，旧批归档 `after/superseded-cc113e1/`）、`after/tag-tone/`（issues、projects、report-list 三档 + report、inspection-detail 1440） |
+| 证据 | `reports/tests/req-3-ui-continuation/after/` 九张（三页 × 1440/768/390，`ddbfa0d` 批次；`issues`／`projects` 六张由 `after/tag-tone/` 迁入，校验清单 `after/SHA256-R2-ddbfa0d.txt` 9/9 OK）；`after/tag-tone/` 五张（#14 三页：report-list 三档 + report 1440 + inspection-detail 1440）；旧批 7 张归档 `after/superseded-cc113e1/`（`SHA256-cc113e1.txt` 7/7 OK） |
 
 提交随 `#13` 返修链，不另建任务；审查按上表逐类标签复核，含异常列表页严重度列。
+
+**模板 `effect` 口径（架构师 2026-11-23 14:55 裁定，收口审查项 M1）**：模板层不设 `effect` 约束，`light`／`plain`／`dark` 一律以计算样式归一。实测现状：`ddbfa0d` 后仍有 5 处 `effect="plain"`（`Issues.vue:42`、`Issues.vue:67`、`Projects.vue:40`、`Report.vue:91`、`Report.vue:135`），六页 139 个可见标签逐类比对偏离 0，门禁第 ⑦ 组 140 ok / 0 FAIL。
+
+裁定理由：改模板属性对像素与对比度零影响，却让已审端点前移、迫使重绑证据并重跑审查；而该口径的真实风险（有人写 `dark` 实底反白、或裸 `plain` 白底描边）已由 `.el-tag.el-tag--<语义>` 覆盖组与第 ⑦ 组断言兜住——约束在渲染结果比约束在属性更严。新写标签统一用 `light` 仅作可读性约定，不进门禁；若日后要求模板一致，须随改模板的同一提交重采 `after/` 九张并重跑第 ⑦ 组，不得只改模板。
 
 ## 6 验收与交接
 
