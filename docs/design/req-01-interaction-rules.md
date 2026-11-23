@@ -197,3 +197,7 @@ R12 输出：`type='form-submit'`，`severity` 按上表，`selector` 为提交�
 9. **上条 ① 的选择顺序**：窗口内先取同源 xhr/fetch 且方法为写（POST/PUT/PATCH/DELETE）的**首个**请求作为提交请求；只有窗口内不存在写方法成功响应时，才降级取失败响应判 `request-failed`。据此「成功写请求 + 同窗口无关失败请求」判 `ok`，不产生缺陷。
 
 10. **`aria-live="off"` 区域不算反馈区**：该取值表示不播报，其文本变化不计入 `visibleFeedback`、`feedback.kind` 与 `explicitError`。判定粒度与例外：该判断只作用于**声明了 `aria-live="off"` 的元素本身**，其子元素各自按自身属性判断；若同一元素**同时**声明 `role="alert"` 或 `role="status"`，则按显式角色语义计入（作者显式标注优先）。上条第 ② 项与 §6 可见反馈表中「`aria-live` 区域内文本变化」均按此限定执行（2026-11-23 T6 返修 P2；`b5bc7be` 实现即此口径）。
+
+11. **提交请求候选与 GET 兜底（T6 复审 M1 口径）**：提交请求的唯一一等候选为**同源且方法为写（POST/PUT/PATCH/DELETE）**的请求；仅当窗口内无写方法请求时，才退到同源 GET 作为弱候选。**弱候选的失败不构成 `S7 request-failed`**：无写方法请求时一律按 `S1 no-request`（high）判定——因为“该发写请求却没发”本身就是缺陷，用一条无关 GET 的失败去替代它，会把类别与严重度都判错（medium 替代 high）。当前实现（`b5bc7be`）仍会让同源 GET 断连继承 `request-failed`，属**已知偏差**：不产生对健康页面的假缺陷，但把应当 high 的 `no-request` 报成 medium 的 `request-failed`。修法已定：按 `form.action` + `method` 匹配提交请求，弱候选不继承 failure；归 T8（集成回归）合并前一并修，修后需补“仅 GET 断连 → no-request high”的运行期用例。
+
+12. **导航与写方法响应的优先级（T6 复审 M2 口径）**：提交步骤内**已观测到写方法响应**时，以该响应定性，导航不再遮蔽判定——2xx 记 `ok`（反馈仍按差分判），非 2xx 记 `error-no-feedback`/`request-failed`；只有**未观测到写方法响应**时才记 `unobservable`（`reason=navigation_after_submit`）。当前实现（`b5bc7be`）按“导航优先”记 `unobservable` 且不产生 R12，属**已知漏报**：`xhr 500 + location.href` 的真实失败会被静默吞掉。修法同归 T8；修后需补“写方法 500 后导航 → 报缺陷”的运行期用例，并保留“无写响应 + 导航 → unobservable / 0 缺陷”作为对照。
