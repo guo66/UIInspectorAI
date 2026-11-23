@@ -336,7 +336,7 @@ B 方案（截止时点无回执）的统一措辞：报告与任务节点写「
 2. **脱敏清零判据扩到整个报告目录**：扫描范围为 `reports/tests/req-4-real-system-baseline/2026-11-23-req-4/`（含 `REPORT.md`、`PRE-RELEASE-ENV-CHECK.md`、`DIRECTIVE-*.md`、`evidence/*` 含 raw），以真实主机、机构名、账号、端口为模式（模式值不落文档），判据 **0 命中**。实测现状（15:00）：真实主机名全目录 0 命中（含 `run-1.raw.json`）；残留两处：`PRE-RELEASE-ENV-CHECK.md` 旧内网 IP ×2、`evidence/ai-401-server-log.txt` 密钥尾号 ×2 → 改占位后重扫。
 3. **外发口径（L2）已由 §B.5 落定，无需再改**：12 次调用均为「已发起外发请求、被供应商鉴权拒绝（401），模型未处理、未产出」；对外不写「未外发」，也不写「已交付模型内容」。`REPORT.md` §7 已按此表述。
 4. **验收映射补齐至 10 条**：`REPORT.md` §11 目前只到 1–7，须补 8（API 入口一致性）、9（资源收尾）、10（run-2 合规四项回读）；第 7 条「部分完成」的收口以 work 进程写入的节点为准，报告不得自评收口。
-5. **版本口径**：报告中的「被测提交」须给出**路径限定**命令（如 `git diff --stat 1011155 HEAD -- apps/server packages/shared`），并同时注明全量 `git diff --stat 1011155 HEAD` 实际为 13 files/190 insertions（含 `apps/web` 3 文件与 `scripts/check-ui-rules.mjs` +73），不得暗示 `HEAD == 1011155`。
+5. **版本口径**：报告中的「被测提交」须给出**路径限定**命令（如 `git diff --stat 1011155 HEAD -- apps/server packages/shared`），并同时注明全量 `git diff --stat 1011155 HEAD` 的实际值**并锚定所取提交**（该值随 docs 提交增长，不能以单次数字冒充「实际为」）：锚 `08ea311` 为 13 files / 190 insertions(+) / 26 deletions(-)，其中 `apps/web` 6 文件（+63/−14）、`scripts/check-ui-rules.mjs`（+64/−9）；交付时 HEAD `4af1e45` 为 13 files / 281(+)/26(-)。不得暗示 `HEAD == 1011155`。
 6. **推导值标注**：`effectiveReadablePages=6` 不是 run-1.json 的字段，是「8 − 无权限页数」的推导值，R3 引用须标「推导」；各轮无权限页数（第 1/3 轮 2 页、第 2 轮 1 页）与弹窗数须逐轮写。
 7. **任务说明写入**：按 §B.7 第 4 条，`#18` 处于 `in_progress` 期间冻结 `description`；本轮第 1–6 条在 `#18` 关闭后按 §B.7-4b 一次性 append 回填，本节点即回填清单。冻结的技术理由除保文本完整性外，还有一处具体风险：现行 description 内含转义后的绝对路径（`F:\\AI\\...` 形式），全量覆盖重发极易产生转义漂移，损坏已下发的路径约定。
 
