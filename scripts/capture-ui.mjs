@@ -1,0 +1,288 @@
+// UI 截图采集：按页面/宽度/状态采集管理平台界面证据
+// 用法示例见 scripts/TEST_INDEX.md；所有地址与输出目录必须显式注入，缺参即报错退出。
+//
+//   node scripts/capture-ui.mjs \
+//     --base-url http://127.0.0.1:18000 \
+//     --out reports/tests/req-2-ui-redesign/baseline \
+//     --pages overview,projects,inspections,issues,report-list \
+//     --widths 1440,768,390 \
+//     --phase before \
+//     --inspection-id <巡检ID>
+//
+// 退出码：0 全部截图完成且无 console error；1 参数缺失、页面异常或出现 console error。
+import { chromium } from 'playwright';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const PAGE_ROUTES = {
+  overview: () => '/',
+  projects: () => '/projects',
+  inspections: () => '/inspections',
+  'inspection-detail': (id) => `/inspections/${id}`,
+  issues: () => '/issues',
+  report: (id) => `/reports/${id}`,
+  'report-list': () => '/reports',
+};
+
+const NEEDS_INSPECTION_ID = new Set(['inspection-detail', 'report']);
+const SCENARIOS = new Set(['default', 'empty', 'loading', 'error', 'drawer']);
+
+const VIEWPORT_HEIGHT = { 390: 844, 768: 1024, 1440: 900 };
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (!token.startsWith('--')) throw new Error(`无法识别的参数：${token}`);
+    const key = token.slice(2);
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) {
+      out[key] = 'true';
+    } else {
+      out[key] = next;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function fail(message) {
+  console.error(`[capture-ui] ${message}`);
+  process.exit(1);
+}
+
+const args = parseArgs(process.argv.slice(2));
+const baseUrl = args['base-url'] ?? process.env.UI_BASE;
+if (!baseUrl) fail('缺少前端地址：请传 --base-url 或设置 UI_BASE 环境变量');
+if (!/^https?:\/\//.test(baseUrl)) fail(`前端地址必须以 http(s):// 开头，当前为 ${baseUrl}`);
+
+const outDir = args.out;
+if (!outDir) fail('缺少输出目录：请传 --out');
+
+const pages = (args.pages ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+if (pages.length === 0) fail('缺少页面列表：请传 --pages（overview,projects,inspections,inspection-detail,issues,report,report-list）');
+const unknownPages = pages.filter((p) => !PAGE_ROUTES[p]);
+if (unknownPages.length > 0) fail(`页面名不合法：${unknownPages.join(', ')}；可选值：${Object.keys(PAGE_ROUTES).join(', ')}`);
+
+const widths = (args.widths ?? '').split(',').map((s) => Number(s.trim())).filter(Boolean);
+if (widths.length === 0) fail('缺少宽度列表：请传 --widths（例如 1440,768,390）');
+const badWidths = widths.filter((w) => !Number.isInteger(w) || w < 320 || w > 3840);
+if (badWidths.length > 0) fail(`宽度不合法：${badWidths.join(', ')}`);
+
+const phase = args.phase ?? 'after';
+if (!['before', 'after'].includes(phase)) fail(`--phase 只接受 before 或 after，当前为 ${phase}`);
+
+const scenario = args.scenario ?? 'default';
+if (!SCENARIOS.has(scenario)) fail(`--scenario 只接受 ${[...SCENARIOS].join(', ')}，当前为 ${scenario}`);
+
+const inspectionId = args['inspection-id'] ?? process.env.UI_INSPECTION_ID;
+if (pages.some((p) => NEEDS_INSPECTION_ID.has(p)) && !inspectionId) {
+  fail('页面列表包含详情页/报告页时必须提供 --inspection-id 或设置 UI_INSPECTION_ID');
+}
+
+const browserChannel = args.browser ?? process.env.BROWSER_CHANNEL ?? 'msedge';
+const settleMs = Number(args['settle-ms'] ?? 500);
+const timeoutMs = Number(args.timeout ?? 30000);
+
+const EMPTY_OVERVIEW = {
+  projectCount: 0,
+  inspectionCount: 0,
+  issueCount: 0,
+  highIssueCount: 0,
+  recentInspections: [],
+  severityDistribution: [
+    { severity: 'high', count: 0 },
+    { severity: 'medium', count: 0 },
+    { severity: 'low', count: 0 },
+  ],
+};
+
+const okBody = (data) => JSON.stringify({ ok: true, data });
+const errBody = (code, message) => JSON.stringify({ ok: false, error: { code, message } });
+
+async function applyScenario(context, current) {
+  if (current === 'default' || current === 'drawer') return;
+  if (current === 'empty') {
+    await context.route('**/api/stats/overview*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_OVERVIEW) }),
+    );
+    await context.route('**/api/inspections?*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: okBody([]) }),
+    );
+    return;
+  }
+  if (current === 'loading') {
+    // 延迟统计接口，保留页头与骨架屏，避免网络空闲提前结束
+    await context.route('**/api/stats/overview*', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 12000));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_OVERVIEW) });
+    });
+    return;
+  }
+  if (current === 'error') {
+    await context.route('**/api/stats/overview*', (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '统计接口暂时不可用') }),
+    );
+    await context.route('**/api/health*', (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '健康检查失败') }),
+    );
+  }
+}
+
+async function measure(page, width) {
+  return page.evaluate((viewportWidth) => {
+    const de = document.documentElement;
+    const h1s = [...document.querySelectorAll('h1')];
+    const style = h1s[0] ? getComputedStyle(h1s[0]) : null;
+    const sidebar = document.querySelector('[data-testid="sidebar"], .sidebar');
+    const topbar = document.querySelector('[data-testid="topbar"], .topbar');
+    const menuButton = document.querySelector('[data-testid="menu-button"]');
+    const drawer = document.querySelector('[data-testid="drawer"]');
+    const body = document.body;
+    return {
+      viewportWidth,
+      docScrollWidth: de.scrollWidth,
+      docClientWidth: de.clientWidth,
+      pageHorizontalOverflow: de.scrollWidth > de.clientWidth + 1,
+      bodyScrollWidth: body.scrollWidth,
+      h1Count: h1s.length,
+      h1Text: h1s[0]?.textContent?.trim() ?? '',
+      h1FontSize: style?.fontSize ?? '',
+      h1FontWeight: style?.fontWeight ?? '',
+      sidebarWidth: sidebar ? Math.round(sidebar.getBoundingClientRect().width) : null,
+      sidebarVisible: sidebar ? sidebar.getBoundingClientRect().right > 0 : false,
+      topbarHeight: topbar ? Math.round(topbar.getBoundingClientRect().height) : null,
+      menuButtonSize: menuButton
+        ? [Math.round(menuButton.getBoundingClientRect().width), Math.round(menuButton.getBoundingClientRect().height)]
+        : null,
+      drawerOpen: drawer ? drawer.getBoundingClientRect().width > 0 : null,
+    };
+  }, width);
+}
+
+async function waitForStable(page, current) {
+  if (current === 'loading') {
+    // 骨架屏出现即视为加载态就绪
+    await page
+      .waitForSelector('[data-testid="skeleton"], .skeleton, .el-skeleton', { timeout: 8000 })
+      .catch(() => {});
+    return;
+  }
+  await page.waitForLoadState('networkidle').catch(() => {});
+  if (current === 'empty') {
+    await page.waitForSelector('[data-testid="empty-state"], .el-empty', { timeout: 8000 }).catch(() => {});
+  }
+  if (current === 'error') {
+    await page.waitForSelector('[data-testid="error-state"], .el-alert', { timeout: 8000 }).catch(() => {});
+  }
+  // 图表渲染：canvas 出现后再留出绘制时间
+  await page
+    .waitForFunction(() => {
+      const canvas = document.querySelector('.chart canvas, canvas[data-zr-dom-id]');
+      return !canvas || canvas.width > 0;
+    }, { timeout: 8000 })
+    .catch(() => {});
+}
+
+async function openDrawer(page) {
+  const button = page.locator('[data-testid="menu-button"]');
+  await button.waitFor({ state: 'visible', timeout: 5000 });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('[data-testid="drawer"]', { timeout: 4000 });
+  await page.waitForTimeout(300);
+  return true;
+}
+
+async function closeDrawerWithEsc(page) {
+  await page.keyboard.press('Escape');
+  // 抽屉离场动画与 destroy-on-close 延迟，轮询最多 2s 判断是否已关闭
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const open = await page.evaluate(() => {
+      const drawer = document.querySelector('[data-testid="drawer"]');
+      if (!drawer) return false;
+      const style = getComputedStyle(drawer);
+      return drawer.getBoundingClientRect().width > 0 && style.visibility !== 'hidden';
+    });
+    if (!open) return true;
+    await page.waitForTimeout(100);
+  }
+  return false;
+}
+
+async function main() {
+  await fs.mkdir(outDir, { recursive: true });
+  const browser = await chromium.launch({ channel: browserChannel });
+  const results = [];
+  let consoleErrors = 0;
+
+  for (const current of [scenario]) {
+    for (const width of widths) {
+      const context = await browser.newContext({
+        viewport: { width, height: VIEWPORT_HEIGHT[width] ?? 900 },
+        deviceScaleFactor: 1,
+      });
+      await applyScenario(context, current);
+
+      for (const pageKey of pages) {
+        const page = await context.newPage();
+        const errors = [];
+        page.on('console', (msg) => {
+          if (msg.type() === 'error') errors.push(msg.text());
+        });
+        page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+        const url = `${baseUrl.replace(/\/$/, '')}${PAGE_ROUTES[pageKey](inspectionId)}`;
+        let failure = '';
+        try {
+          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+          await waitForStable(page, current);
+
+          let drawerOpened = null;
+          let drawerEscClosed = null;
+          if (current === 'drawer') {
+            drawerOpened = await openDrawer(page).catch(() => false);
+          }
+          await page.waitForTimeout(settleMs);
+
+          const file = path.join(outDir, `${pageKey}-${current}-${width}-${phase}.png`);
+          await page.screenshot({ path: file, fullPage: true });
+          const metrics = await measure(page, width);
+
+          if (current === 'drawer') {
+            drawerEscClosed = await closeDrawerWithEsc(page);
+            const after = path.join(outDir, `${pageKey}-drawer-closed-${width}-${phase}.png`);
+            await page.screenshot({ path: after, fullPage: false });
+          }
+
+          consoleErrors += errors.length;
+          results.push({ page: pageKey, state: current, width, file, metrics, drawerOpened, drawerEscClosed, consoleErrors: errors });
+        } catch (err) {
+          failure = err instanceof Error ? err.message : String(err);
+          results.push({ page: pageKey, state: current, width, url, failure, consoleErrors: errors });
+        } finally {
+          await page.close();
+        }
+      }
+      await context.close();
+    }
+  }
+
+  await browser.close();
+
+  const failed = results.filter((r) => r.failure);
+  console.log(JSON.stringify({ outDir: path.resolve(outDir), baseUrl, phase, scenario, results }, null, 2));
+  if (failed.length > 0) {
+    fail(`${failed.length} 个页面截图失败：${failed.map((r) => `${r.page}@${r.width}`).join(', ')}`);
+  }
+  // error 场景按设计注入 500 响应，浏览器记录的请求失败属于预期，不据此判失败
+  if (consoleErrors > 0 && scenario !== 'error') {
+    fail(`采集期间出现 ${consoleErrors} 条 console error，详见上方输出`);
+  }
+  if (consoleErrors > 0 && scenario === 'error') {
+    console.log(`[capture-ui] error 场景记录到 ${consoleErrors} 条请求失败日志，属预期注入`);
+  }
+  console.log(`[capture-ui] 完成：${results.length} 张截图写入 ${path.resolve(outDir)}`);
+}
+
+await main();

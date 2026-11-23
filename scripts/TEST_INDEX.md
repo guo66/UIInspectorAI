@@ -21,6 +21,9 @@
 | 真实系统复跑 | `scripts/rerun-real-system.mjs` | `node scripts/rerun-real-system.mjs` | 同真实系统验收前置条件 |
 | 演示数据准备 | `scripts/seed-demo.mjs` | `node scripts/seed-demo.mjs` | 后端已启动；会创建项目并发起巡检 |
 | 数据清理 | `scripts/reset-data.mjs` | `node scripts/reset-data.mjs [--all]` | 先确认数据归属；`--all` 连项目一起清 |
+| 界面截图证据采集（req#2） | `scripts/capture-ui.mjs` | `node scripts/capture-ui.mjs --base-url http://<前端> --out <输出目录> --pages overview[,projects,…] --widths 1440,768,390 [--phase before\|after] [--scenario default\|empty\|loading\|error\|drawer] [--inspection-id <ID>]` | 前端与后端已启动；`--base-url` 或 `UI_BASE` 必填（缺失即退出，工作区前端 18000），`--out`、`--pages`、`--widths` 必填；`--pages` 含 `inspection-detail`/`report` 时需 `--inspection-id` 或 `UI_INSPECTION_ID`；浏览器默认系统 Edge（可用 `--browser`/`BROWSER_CHANNEL` 覆盖）。输出每张截图同时打印 `scrollWidth/clientWidth`、`h1` 数量与字号、侧栏宽度、抽屉开合等断言数据；default/drawer 场景出现 console error 时退出码为 1，`error` 场景注入了 500 响应故仅记录 |
+| 概览 KPI 派生逻辑断言（req#2） | `scripts/check-kpi.mjs` | `node scripts/check-kpi.mjs` | 无需服务；Node >= 22.6（直接加载 `apps/web/src/utils/kpi.ts`，依赖内置类型擦除）；覆盖本地日期分组、前 7 日周期边界、环比与占比空值 |
+| 令牌对比度实测（req#2） | `scripts/check-contrast.mjs` | `node scripts/check-contrast.mjs [--css <styles.css>]` | 无需服务；从 `apps/web/src/styles.css` 的 `:root` 解析令牌并按 WCAG 2.1 计算；正文/辅助文字阈值 4.5:1、控件边界 3:1，未达标退出码为 1 |
 
 新增、修改、执行测试前先读本索引及 [用例说明模板](TEST_CASE.md)。必要的可复用脚本存入 scripts；新增或调整脚本同步用途、命令、环境、前置条件与覆盖风险。缺陷修复补对应回归验证，测试规模与变更风险匹配。
 

@@ -1,65 +1,177 @@
 # UI Inspector AI — UI 规范
 
-版本：1.0。状态：已按导入前的实现登记现行规则；后续变更由前端开发维护。维护者：前端开发。审查：审查员。
+版本：2.0（草案）。状态：req#2 T1 已按本规范实现令牌体系、全局壳层与概览页；其余六个视图待 T2/T3 重排。维护者：前端开发；审查：审查员。设计依据：[req#2 UI 重设计](../design/req-02-ui-redesign.md)。
 
-本规范随 Git 管理，定义界面视觉、组件状态和响应规则。业务流程与方案依据见 [设计索引](../design/README.md)，技术栈与运行方式见 [工程约定](../engineering/ENGINEERING.md)。已有品牌规范和组件库时，维护者将实际采用的值、来源及适用范围写入本文；重要调整由项目负责人协调确认。纯后端项目可标记为当前不适用。
+本规范随 Git 管理，定义界面视觉、组件状态和响应规则。方案比较与决策依据见 [设计索引](../design/README.md)，技术栈与运行方式见 [工程约定](../engineering/ENGINEERING.md)。1.0 时代的令牌更名对照见本文末「版本与例外」。
 
 ## 项目采用情况
 
 | 项目 | 初始约定 | 项目实际值与依据 |
 | --- | --- | --- |
-| 适用界面 | Web 管理与业务界面 | `apps/web` 管理平台：概览、项目管理、巡检任务、巡检详情、问题、报告、报告列表 |
-| 品牌与组件库 | 简洁浅色基线，复用项目已有组件 | Element Plus（Vue 3），在 `apps/web/src/styles.css` 覆写主题令牌 |
-| 样式入口 | 统一维护设计变量与公共组件样式 | `apps/web/src/styles.css`（`:root` 的 `--uiai-*` 与 `--el-*` 令牌） |
-| 主题与设备 | 浅色、桌面及窄屏 | 浅色主题，桌面优先（内容区最大宽度 1560px）；窄屏适配由前端开发按页面核对补充 |
+| 适用界面 | Web 管理与业务界面 | `apps/web` 管理平台：概览、项目管理、巡检任务、巡检详情、异常列表、巡检报告、报告列表 |
+| 品牌与组件库 | 简洁浅色基线，复用项目已有组件 | Element Plus（Vue 3）+ ECharts；只在 `apps/web/src/styles.css` 覆写主题层，不引入第二套组件库 |
+| 样式入口 | 统一维护设计变量与公共组件样式 | `apps/web/src/styles.css`：`:root` 的 `--uiai-*` 设计令牌 → `--el-*` 变量覆盖 → 公共组件样式；页面 `<style>` 只引用令牌 |
+| 共享组件 | 三态与页面骨架 | `apps/web/src/components/`：`EmptyState.vue`、`LoadingState.vue`、`ErrorState.vue` |
+| 主题与设备 | 浅色、桌面及窄屏 | 浅色主题；桌面优先（内容最大宽 1560px）；响应式三档 1440 / 768 / 390 |
 
-## 颜色与文字
+## 设计令牌
 
-下表为 `apps/web/src/styles.css` 当前实际值；新增颜色按语义在共享样式入口维护并引用。
+### 颜色
 
-| 语义 | 实际值 | 用途 |
+颜色只允许引用令牌；页面样式中不写十六进制色值。对比度为按令牌实测值（方法见「对比度实测」）。
+
+| 令牌 | 值 | 用途 | 白底对比度 |
+| --- | --- | --- | --- |
+| `--uiai-primary` | `#2e4a6b` | 主操作、链接、选中、焦点、图表主系列 | 9.10:1 |
+| `--uiai-primary-hover` | `#263d59` | 悬停 | 11.09:1 |
+| `--uiai-primary-active` | `#1f3149` | 按下 | — |
+| `--uiai-primary-subtle` | `#edf1f6` | 选中底色、轻量强调（主色文字在其上 8.02:1） | — |
+| `--uiai-primary-subtle-hover` | `#e2e9f2` | 选中项悬停 | — |
+| `--uiai-bg` | `#f6f7f9` | 页面背景 | — |
+| `--uiai-surface` | `#ffffff` | 卡片、面板、弹窗、抽屉 | — |
+| `--uiai-surface-subtle` | `#fafbfc` | 表头、只读区、代码块底 | — |
+| `--uiai-row-hover` | `#f8f9fb` | 表格行悬停 | — |
+| `--uiai-border` | `#e4e7ec` | 卡片边界、内容分隔 | — |
+| `--uiai-border-soft` | `#eef1f5` | 表格行分隔 | — |
+| `--uiai-border-control` | `#8a94a3` | 输入、选择、单选、复选边界 | 3.07:1 |
+| `--uiai-text` | `#101828` | 正文标题与数值 | 17.75:1 |
+| `--uiai-text-2` | `#475467` | 次级文字、表格内容 | 7.69:1 |
+| `--uiai-text-3` | `#667085` | 辅助说明、表头、元信息（页面底色上 4.64:1） | 4.97:1 |
+| `--uiai-text-disabled` | `#98a2b3` | 仅禁用态，不用于可读信息 | 2.58:1（禁用态例外） |
+| `--uiai-success` / `-bg` / `-border` | `#067647` / `#ecfdf3` / `#abefc6` | 成功状态 | 5.40:1（文字在底色上） |
+| `--uiai-warning` / `-bg` / `-border` | `#b54708` / `#fffaeb` / `#fedf89` | 警告状态 | 5.20:1 |
+| `--uiai-danger` / `-bg` / `-border` | `#b42318` / `#fef3f2` / `#fecdca` | 错误、高危 | 6.05:1 |
+| `--uiai-info` / `-bg` / `-border` | `#475467` / `#f2f4f7` / `#e4e7ec` | 中性标签、排队中 | 6.98:1 |
+| `--uiai-chart-grid` | `#eaecf0` | 图表网格与坐标轴 | — |
+| `--uiai-focus-ring` | `0 0 0 3px rgba(46, 74, 107, 0.18)` | 键盘焦点环 | — |
+
+图表：单系列使用 `--uiai-primary`；严重度分布使用 `--uiai-danger` / `--uiai-warning` / `--uiai-info`。图表颜色在运行时通过 `getComputedStyle` 读取令牌，不在脚本中写死色值。不引入暗色、渐变与发光效果。
+
+### 字体
+
+| 令牌（简写） | 值 | 用途 |
 | --- | --- | --- |
-| 主色 / 悬停 | `#4F46E5` / `#4338CA` | 主操作、链接、选中及焦点 |
-| 页面 / 面板 | `#F6F7F9` / `#FFFFFF` | 页面背景与内容层级 |
-| 正文 / 辅助文字 | `#111827` / `#6B7280` | 内容、标签和说明（三级文字 `#9AA1AC`） |
-| 分隔线 / 控件边框 | `#EBEDF0` / `#E5E7EB` | 内容分隔与输入边界 |
-| 成功 / 警告 / 错误 | `#10B981` / `#F59E0B` / `#EF4444` | 状态反馈，同时提供文字说明 |
+| `--uiai-font-display` | `600 28px / 36px` | 页面标题（每页唯一 `h1`） |
+| `--uiai-font-kpi` | `600 34px / 40px` | 概览 KPI 数值（配合 `font-variant-numeric: tabular-nums`） |
+| `--uiai-font-title` | `600 16px / 24px` | 卡片标题、区块标题、弹窗与抽屉标题 |
+| `--uiai-font-body` | `400 14px / 22px` | 正文、表格内容、表单 |
+| `--uiai-font-caption` | `400 13px / 20px` | 表头、辅助说明、时间、元信息 |
+| `--uiai-font-mono` | `400 13px / 20px`（`ui-monospace` 栈） | 地址、选择器、ID |
 
-- 字体使用系统无衬线字体，中文回退到 PingFang SC 或 Microsoft YaHei；代码和标识符使用等宽字体。
-- 基础字号 14px（`--el-font-size-base`），页面标题 20px，辅助文字 13px，正文行高 1.6。
-- 操作文案写明动作及对象，如“保存配置”；图标按钮提供可访问名称。
-- 新增主题时登记整套语义变量，并检查所有组件状态、图片背景和文字可读性。
+按属性拆分的别名（`--uiai-font-{display,title,body,caption}-size`、`-line`、`--uiai-font-weight-{regular,medium,semibold}`）供组件按单一属性引用。字号只有上述四档；不使用 11px/12px/12.5px 等信息性字号。`--el-font-size-base` 为 14px。
 
-## 间距、布局与响应
+### 间距、圆角、阴影、动效
 
-- 间距与圆角使用 `--uiai-*` 令牌：控件圆角 8px，卡片与面板圆角 12px，弹窗 14px。
-- 内容区最大宽度 1560px，页面边距 24px 28px；窄屏布局按页面实际调整，支持范围由前端开发登记。
-- 标题、主要操作和滚动正文分区布局；长列表、弹窗和表格拥有明确的滚动范围。文本截断时提供查看完整内容的方式。
-- 默认检查 1440px、768px、390px 三档宽度，实际支持范围在“项目采用情况”中登记。触控场景主要控件点击区域以至少 44px 为设计目标。
-
-## 组件与交互状态
-
-| 组件 | 基线约定 | 检查状态 |
+| 令牌 | 值 | 用途 |
 | --- | --- | --- |
-| 按钮 | 常规高度 40px，水平内边距 16px；每个操作区突出主要动作 | 默认、悬停、焦点、按下、禁用、加载 |
-| 输入与选择 | 标签始终可见，错误说明靠近字段；保留用户已填写内容 | 空值、编辑、只读、禁用、校验失败 |
-| 列表与表格 | 表头和数据对齐，行操作清晰，长内容在容器内处理 | 加载、空数据、失败、重试、分页、选中 |
-| 弹窗 | 标题、正文、操作区分开，正文独立滚动 | 初始焦点、键盘操作、提交中、失败及关闭后的焦点恢复 |
-| 反馈 | 明确成功结果或失败原因，给出可执行的下一步 | 成功、警告、错误、权限不足及连接异常 |
+| `--uiai-space-1`…`-6` | 4 / 8 / 12 / 16 / 24 / 32 | 唯一间距刻度；页面内边距 24 32，卡片内边距 24，栅格间距 24（768–1199 为 16） |
+| `--uiai-radius-xs` / `-sm` / `-md` / `-lg` / `-round` | 4 / 6 / 10 / 14 / 999 | 标签 / 按钮输入 / 卡片 / 弹窗抽屉 / 全圆 |
+| `--uiai-shadow-sm` / `-md` / `-overlay` | `0 1px 2px` / `0 4px 12px` / `0 12px 32px`（`rgba(16,24,40,…)`） | 卡片 / 悬停浮层 / 弹窗抽屉 |
+| `--uiai-motion-fast` / `-base` | 120ms / 160ms `cubic-bezier(.4,0,.2,1)` | 悬停 / 展开折叠；`prefers-reduced-motion: reduce` 时取消位移与淡入 |
+| `--uiai-sidebar-width` / `-rail-width` / `--uiai-topbar-height` | 240px / 72px / 64px | 壳层尺寸 |
 
-提交中防止重复操作，失败时保留草稿及选择状态。危险操作按业务影响提供确认或恢复路径。刷新和异步更新应保持焦点、阅读位置和用户输入。
+### Element Plus 变量覆盖（§4.4 清单勾选结果）
 
-## 可访问性与验证
+覆盖写在 `apps/web/src/styles.css` 的 `:root`；`node scripts/check-contrast.mjs` 之外的可核验方式为审查时逐项检索变量名。
 
-- 使用语义化控件、可见标签和清晰焦点；关键路径支持键盘操作，状态同时通过文字或图标表达。
-- 普通文字对比度至少 4.5:1、大字及必要控件边界至少 3:1 作为设计检查目标，逐项记录实际检查结果。
-- 动效服务于状态反馈，并兼顾减少动画的系统偏好。
-- 前端开发提交所用规范版本、界面变化及验证证据；审查员核对实现和例外。执行截图及报告保存到项目主目录 reports/tests/，项目主目录使用引擎注入的绝对路径，结论写入任务节点。
+| 组 | 变量 | 状态 |
+| --- | --- | --- |
+| 主色 | `--el-color-primary`、`-light-3/-5/-7/-8/-9`、`-dark-2` | 已覆盖 |
+| 语义色 | `--el-color-success/warning/danger/error/info` 及各自 `-light-3/-5/-7/-8/-9`、`-dark-2` | 已覆盖（light 系列为白底混色） |
+| 文本 | `--el-text-color-primary/regular/secondary/placeholder/disabled` | 已覆盖 |
+| 边框 | `--el-border-color`、`-light`、`-lighter`、`-extra-light`、`-dark`、`-darker` | 已覆盖 |
+| 填充 | `--el-fill-color`、`-light`、`-lighter`、`-extra-light`、`-dark`、`-blank` | 已覆盖 |
+| 背景 | `--el-bg-color`、`-page`、`-overlay` | 已覆盖 |
+| 圆角 | `--el-border-radius-base/small/round` | 已覆盖 |
+| 字号与尺寸 | `--el-font-size-base/medium/small/extra-small/large`、`--el-component-size*` | 已覆盖 |
+| 阴影 | `--el-box-shadow`、`-light`、`-lighter`、`-dark` | 已覆盖 |
+| 禁用 | `--el-disabled-bg-color`、`-text-color`、`-border-color` | 已覆盖 |
+| 链接 | `--el-link-text-color`、`--el-link-hover-text-color`、`--el-link-disabled-text-color` | 已覆盖 |
+| 表格 | `--el-table-header-bg-color`、`-header-text-color`、`-border-color`、`-row-hover-bg-color`、`-current-row-bg-color`、`-text-color`、`-bg-color` | 已覆盖 |
+| 分页 | `--el-pagination-button-bg-color`、`-hover-color`、`-text-color`、`-button-color` | 已覆盖 |
+| 日期选择 | `--el-datepicker-inrange-bg-color`、`-inrange-hover-bg-color`、`-hover-text-color` | 已覆盖 |
+| 遮罩 | `--el-mask-color`、`--el-mask-color-extra-light` | 已覆盖 |
+| 空态 | `--el-empty-fill-color-0`…`-9` | 已覆盖（中性灰阶） |
+| 消息与通知 | `--el-message-bg-color`、`-border-color`、`-text-color`、`--el-notification-*` | 已覆盖 |
+
+## 组件状态
+
+| 组件 | 基线 | 检查状态 |
+| --- | --- | --- |
+| 按钮 | 高 40px（小号 32px、大号 44px）、内边距 0 16px、圆角 6px、字重 500；主按钮纯主色无投影；文字链接用主色 | 默认、悬停、焦点、按下、禁用、加载（保持宽度） |
+| 输入与选择 | 高 40px，边界 `--uiai-border-control`；聚焦 1px 主色 + 焦点环；错误态 danger 边框；标签与错误说明始终可见 | 空值、编辑、只读、禁用、校验失败、聚焦 |
+| 表格 | 表头 44px、13px/500、`--uiai-text-3`、底色 `--uiai-surface-subtle`；行高 48px；行分隔 `--uiai-border-soft`；无斑马纹；悬停 `--uiai-row-hover`；选中 `--uiai-primary-subtle`；单元格内边距 16px | 加载（骨架行）、空数据、失败重试、悬停、选中 |
+| 标签 | 高 24px、4px 圆角、13px；轻量底色 + 同色文字；状态同时有文字，不单靠颜色 | 成功、警告、危险、中性、信息 |
+| 弹窗与抽屉 | 圆角 14px、overlay 阴影、标题 16px/600、正文独立滚动；≤767px 近全屏（宽 100%、圆角 0） | 初始焦点、键盘操作、提交中、失败、关闭后焦点恢复 |
+| 进度 | 高 8px、主色、全圆角；成功/失败用语义色 | 进行中、成功、失败 |
+| 图表 | 网格 `--uiai-chart-grid`，标签 13px `--uiai-text-3`；无外挂扇区标签；单一图例；中心汇总 | 有数据、空数据（占位不塌陷） |
+| 三态组件 | `EmptyState`（title/description/actionText/icon/dense）、`LoadingState`（骨架行、`aria-busy="true"`）、`ErrorState`（title/description/retry、重试按钮） | 空数据、加载、失败重试、局部反馈 |
+
+表格空态通过 `el-table` 的 `#empty` 插槽渲染 `EmptyState`，不使用 `empty-text`；加载态用骨架行替代整表遮罩。
+
+## 响应式规则
+
+| 宽度 | 侧栏 | 顶栏 | 栅格 | 表格 | 其他 |
+| --- | --- | --- | --- | --- | --- |
+| ≥1200（1440 主验收档） | 240px 常驻 | 64px，面包屑 + 系统状态 | 12 列，间距 24 | 全列 | 图表容器最小高 280px |
+| 768–1199 | 72px 图标栏（`aria-label` + `title`） | 64px | 12 列，间距 16；KPI 2 列、主区单列 | 隐藏次要列，保留主信息与操作 | 弹窗宽 92vw |
+| ≤767 | 抽屉（菜单按钮 44×44，焦点圈定，Esc 关闭） | 56px | 4 列单栏；KPI 1 列 | 容器内横向滚动，页面本身不横向滚动 | 弹窗近全屏；触控目标 ≥44px；图表高度 220px |
+
+三档均要求 `document.documentElement.scrollWidth <= clientWidth`（无页面级横向滚动）。
+
+## 页面范围
+
+| 视图 | 状态 | 说明 |
+| --- | --- | --- |
+| 概览 `Overview.vue` | 已应用 2.0 | KPI 四卡（标签 / 数值 / 上下文与近 7 日趋势）、5:7 等高主区、环形图中心总数 + 单一图例、环境区内联状态项、三态接入 |
+| 项目管理 `Projects.vue` | 待 T2 | 仍为 1.0 结构，继承 2.0 令牌取值 |
+| 巡检任务 `Inspections.vue` | 待 T2 | 同上 |
+| 异常列表 `Issues.vue` | 待 T2 | 同上 |
+| 巡检详情 `InspectionDetail.vue` | 待 T3 | 同上 |
+| 巡检报告 `Report.vue` | 待 T3 | 同上 |
+| 报告列表 `ReportList.vue` | 待 T3 | 同上 |
+
+壳层（侧栏、顶栏、面包屑、抽屉导航）与三态组件在本轮已全站生效。
+
+## 可访问性
+
+- 语义结构：每页唯一 `h1`（`.page-title` 28px）；卡片标题用 `h2`；表格保留 `<table>` 语义；图标按钮提供 `aria-label`；顶栏状态点同时给出文字与 `aria-label`。
+- 焦点：可见焦点环（`--uiai-focus-ring`），Tab 顺序符合阅读顺序；抽屉使用 Element Plus 焦点圈定并在 Esc 关闭；路由切换后焦点回到页面 `h1`。
+- 对比度：正文与辅助文字 ≥4.5:1、控件边界 ≥3:1，实测值见下节。
+- 状态不单靠颜色：严重度、成功/失败、AI 状态同时有文字说明。
+- 动效尊重 `prefers-reduced-motion`。
+
+## 对比度实测
+
+方法：`node scripts/check-contrast.mjs` 从 `apps/web/src/styles.css` 的 `:root` 解析令牌取值（含 `var()` 引用），按 WCAG 2.1 相对亮度公式 `(L1+0.05)/(L2+0.05)` 计算；判定阈值正文/辅助文字 4.5:1、控件边界 3:1。T1 实测结果（2026-11-23，令牌提交见「实现与证据」）：
+
+| 组合 | 前景 | 背景 | 实测 | 阈值 | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| 正文标题与数值 / 卡片底色 | `--uiai-text` `#101828` | `--uiai-surface` `#ffffff` | 17.75:1 | 4.5:1 | 通过 |
+| 次级文字 / 卡片底色 | `--uiai-text-2` `#475467` | `--uiai-surface` `#ffffff` | 7.69:1 | 4.5:1 | 通过 |
+| 辅助说明与表头 / 卡片底色 | `--uiai-text-3` `#667085` | `--uiai-surface` `#ffffff` | 4.97:1 | 4.5:1 | 通过 |
+| 辅助说明 / 页面底色 | `--uiai-text-3` `#667085` | `--uiai-bg` `#f6f7f9` | 4.64:1 | 4.5:1 | 通过 |
+| 表头文字 / 表头底色 | `--uiai-text-3` `#667085` | `--uiai-surface-subtle` `#fafbfc` | 4.80:1 | 4.5:1 | 通过 |
+| 链接与主色文字 / 卡片底色 | `--uiai-primary` `#2e4a6b` | `--uiai-surface` `#ffffff` | 9.10:1 | 4.5:1 | 通过 |
+| 选中菜单文字 / 选中底色 | `--uiai-primary` `#2e4a6b` | `--uiai-primary-subtle` `#edf1f6` | 8.02:1 | 4.5:1 | 通过 |
+| 主按钮文字 / 主色底 | `--uiai-surface` `#ffffff` | `--uiai-primary` `#2e4a6b` | 9.10:1 | 4.5:1 | 通过 |
+| 主按钮文字 / 悬停底色 | `--uiai-surface` `#ffffff` | `--uiai-primary-hover` `#263d59` | 11.09:1 | 4.5:1 | 通过 |
+| 成功标签文字 / 标签底色 | `--uiai-success` `#067647` | `--uiai-success-bg` `#ecfdf3` | 5.40:1 | 4.5:1 | 通过 |
+| 警告标签文字 / 标签底色 | `--uiai-warning` `#b54708` | `--uiai-warning-bg` `#fffaeb` | 5.20:1 | 4.5:1 | 通过 |
+| 危险标签文字 / 标签底色 | `--uiai-danger` `#b42318` | `--uiai-danger-bg` `#fef3f2` | 6.05:1 | 4.5:1 | 通过 |
+| 中性标签文字 / 标签底色 | `--uiai-info` `#475467` | `--uiai-info-bg` `#f2f4f7` | 6.98:1 | 4.5:1 | 通过 |
+| 表格内容 / 行悬停底色 | `--uiai-text-2` `#475467` | `--uiai-row-hover` `#f8f9fb` | 7.30:1 | 4.5:1 | 通过 |
+| 控件边界 / 卡片底色 | `--uiai-border-control` `#8a94a3` | `--uiai-surface` `#ffffff` | 3.07:1 | 3:1 | 通过 |
+
+记录但不判定：卡片边界 `--uiai-border` 对白底 1.24:1、对页面底色 1.16:1（纯装饰分隔，承载信息靠留白与阴影）；禁用文字 `--uiai-text-disabled` 2.58:1（仅用于禁用态，WCAG 1.4.3 例外）。
 
 ## 版本与例外
 
 | 版本 | 适用范围 | 调整或例外及依据 | 实现提交与验证记录 |
 | --- | --- | --- | --- |
-| 1.0 | `apps/web` 管理平台 | 按导入前实现登记现行令牌、页面范围与布局 | 基线提交 `96069f7`；后续变更随任务提交记录 |
+| 1.0 | `apps/web` 管理平台 | 按导入前实现登记：主色 `#4F46E5`、三级文字 `#9AA1AC`、页面标题 20px、控件圆角 8px | 基线提交 `96069f7` |
+| 2.0（草案） | `apps/web` 管理平台，T1 范围内概览页 + 壳层 + 三态 | 主色改深蓝灰 `#2E4A6B`；三级文字改 `#667085`（4.97:1）；字号固定 28/16/14/13 四档；间距 4 的倍数刻度；控件圆角 6px、卡片 10px；表格行高 48px；每页唯一 `h1`；顶栏改面包屑且移除无交互标签。已知限制：不支持暗色主题与移动端 App；390 档为响应式最小可用，不提供完整移动交互；导出仍为 JSON | T1 提交（见任务节点）；证据 `reports/tests/req-2-ui-redesign/`（baseline 21 张、after 3 张、responsive 3 张、states 5 张） |
+
+1.0 令牌名到 2.0 的兼容别名（旧版视图重排完成前保留，T4 移除）：`--uiai-accent` → `--uiai-primary`、`--uiai-text-secondary` → `--uiai-text-2`、`--uiai-text-tertiary` → `--uiai-text-3`、`--uiai-radius` → `--uiai-radius-md`。
 
 修订时同步设计变量、公共组件及受影响页面，记录适用范围，并将规范和实现一同提交、审查和合并。
