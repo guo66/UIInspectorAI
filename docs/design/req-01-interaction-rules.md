@@ -50,6 +50,9 @@
 | 路由变化 `routeChanged` | `location.href` 变化；页面内包装 `history.pushState`/`replaceState` 与 `hashchange`/`popstate` 计数 | 仅同页会话内的 URL/历史变化 |
 | 可见反馈 `visibleFeedback` | ① `aria-live`/`role=status`/`role=alert` 区域内的文本变化（`textContent` 等文本节点按父元素判可见性，不要求靠近点击元素）；② `nearTarget` 范围内的可见文本/元素变化；③ 新增可见节点（盒子非零）。**不把页面任意位置的可见文本变化计入**，避免无关文本变动造成假 `responded` | 与 DOM 变化共用观察器，额外要求可见性；不判断文案语义 |
 
+包装的 `history` 方法在步骤结束（`stop()`）时按逆序还原，且仅当当前 `history[name]` 仍是本步写入的包装时才替换，同页多步不会累积包装层；还原逻辑位于 `apps/server/src/modules/interaction/executor.ts`，由 `smoke-click` 的 `#btn-route` + `expect=dom` 用例覆盖。
+
+
 判定矩阵：
 
 | 条件 | `outcome` | 缺陷 |
