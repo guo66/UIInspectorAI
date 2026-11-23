@@ -40,6 +40,12 @@ const EnvSchema = z.object({
   HEADLESS: boolish(true),
   NAV_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(15000),
   PAGE_SETTLE_MS: z.coerce.number().int().min(0).max(10000).default(800),
+  /** req#1：全局交互开关，false 时所有交互步骤跳过并记录 globally_disabled */
+  INTERACTION_ENABLED: boolish(true),
+  /** req#1：全局视觉比对开关，false 时不比对、不建基线 */
+  VISUAL_COMPARE_ENABLED: boolish(true),
+  /** req#1：运行期单页交互步骤硬上限，取配置与环境的较小值 */
+  INTERACTION_MAX_STEPS_PER_PAGE: z.coerce.number().int().min(1).max(25).default(5),
 });
 
 const parsed = EnvSchema.safeParse(process.env);
@@ -84,6 +90,11 @@ export const config = {
     navTimeoutMs: raw.NAV_TIMEOUT_MS,
     settleMs: raw.PAGE_SETTLE_MS,
   },
+  enhancement: {
+    interactionEnabled: raw.INTERACTION_ENABLED,
+    visualCompareEnabled: raw.VISUAL_COMPARE_ENABLED,
+    maxStepsPerPage: raw.INTERACTION_MAX_STEPS_PER_PAGE,
+  },
 } as const;
 
 export type AppConfig = typeof config;
@@ -93,7 +104,7 @@ export function ensureDirs(): void {
   for (const dir of [config.dataDir, config.storageDir]) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  for (const sub of ['screenshots', 'snapshots', 'reports']) {
+  for (const sub of ['screenshots', 'snapshots', 'reports', 'visual-baselines', 'visual-diffs']) {
     fs.mkdirSync(path.join(config.storageDir, sub), { recursive: true });
   }
 }

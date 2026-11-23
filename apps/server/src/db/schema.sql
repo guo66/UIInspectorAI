@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS projects (
   login_config  TEXT,
   routes        TEXT NOT NULL,
   ai_enabled    INTEGER NOT NULL DEFAULT 1,
+  interaction_config TEXT,
+  api_expectations   TEXT,
+  visual_config      TEXT,
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL
 );
@@ -45,6 +48,8 @@ CREATE TABLE IF NOT EXISTS page_results (
   console_log   TEXT,
   network_log   TEXT,
   dom_summary   TEXT,
+  interaction_log TEXT,
+  visual_diff     TEXT,
   error         TEXT,
   seq           INTEGER NOT NULL DEFAULT 0
 );
@@ -86,8 +91,25 @@ CREATE TABLE IF NOT EXISTS diagnoses (
   created_at   TEXT NOT NULL
 );
 
+-- req#1：视觉基线（每个项目每个页面路径一条，覆盖写复用同一记录）
+CREATE TABLE IF NOT EXISTS visual_baselines (
+  id            TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  route_path    TEXT NOT NULL,
+  route_name    TEXT,
+  screenshot    TEXT NOT NULL,
+  width         INTEGER NOT NULL,
+  height        INTEGER NOT NULL,
+  source        TEXT NOT NULL DEFAULT 'auto',
+  inspection_id TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  UNIQUE (project_id, route_path)
+);
+
 CREATE INDEX IF NOT EXISTS idx_page_results_inspection ON page_results(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_issues_inspection ON issues(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_issues_project_severity ON issues(project_id, severity);
 CREATE INDEX IF NOT EXISTS idx_inspections_project_started ON inspections(project_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_diagnoses_issue ON diagnoses(issue_id);
+CREATE INDEX IF NOT EXISTS idx_visual_baselines_project ON visual_baselines(project_id);

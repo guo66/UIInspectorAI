@@ -1,0 +1,260 @@
+import { z } from 'zod';
+
+/**
+ * req#1 增强能力的共享契约：交互步骤、接口期望结构、视觉比对配置。
+ * 仅做数据描述与校验，不引用 Node/浏览器 API，前后端与规则层共用。
+ */
+
+/* -------------------------------- 上限与默认值 -------------------------------- */
+
+/** 全项目交互步骤总数上限 */
+export const INTERACTION_MAX_STEPS_TOTAL = 25;
+/** 单页面交互步骤上限 */
+export const INTERACTION_MAX_STEPS_PER_PAGE = 5;
+
+/** 单步超时范围（毫秒） */
+export const INTERACTION_TIMEOUT_MIN_MS = 1000;
+export const INTERACTION_TIMEOUT_MAX_MS = 10000;
+export const INTERACTION_DEFAULT_TIMEOUT_MS = 3000;
+
+/** 单条接口期望的必需字段上限 */
+export const API_EXPECTED_FIELD_MAX = 20;
+/** 接口期望字段路径长度上限 */
+export const API_EXPECTED_PATH_MAX = 120;
+
+export const VISUAL_DEFAULT_THRESHOLD = 0.005;
+export const VISUAL_DEFAULT_PIXEL_TOLERANCE = 16;
+export const VISUAL_DEFAULT_MIN_CLUSTER_PIXELS = 300;
+
+/* ---------------------------------- 枚举 ---------------------------------- */
+
+export const INTERACTION_STEP_TYPES = ['click', 'submit'] as const;
+export type InteractionStepType = (typeof INTERACTION_STEP_TYPES)[number];
+
+/** 期望信号：any=任一信号即视为有响应；其余为指定信号 */
+export const INTERACTION_EXPECT_SIGNALS = ['any', 'network', 'dom', 'route', 'visible'] as const;
+export type InteractionExpectSignal = (typeof INTERACTION_EXPECT_SIGNALS)[number];
+
+export const API_EXPECTATION_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+export const API_EXPECTATION_FIELD_TYPES = ['string', 'number', 'boolean', 'object', 'array'] as const;
+export const API_EXPECTATION_SEVERITIES = ['high', 'medium'] as const;
+
+export const BASELINE_SOURCES = ['auto', 'manual'] as const;
+export type BaselineSource = (typeof BASELINE_SOURCES)[number];
+
+/* ------------------------------ 危险动作识别 ------------------------------ */
+
+/**
+ * 危险动作：删除/移除/清空/作废/支付/付款/结算/退款/审批/通过/驳回/拒绝/退出/注销/登出
+ * 及对应英文。配置期校验选择器与页面路径，运行期再校验元素可见文本、aria-label、title、value。
+ */
+export const DANGEROUS_STEP_PATTERN =
+  /(删除|移除|清空|作废|支付|付款|结算|退款|审批|通过|驳回|拒绝|退出|注销|登出|\b(?:delete|remove|pay|payment|checkout|refund|approve|reject|revoke|logout|sign-?out)\b)/i;
+
+/** 命中危险动作词即返回 true；空值视为安全 */
+export function isDangerousStepText(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return DANGEROUS_STEP_PATTERN.test(value);
+}
+
+/* --------------------------------- 交互配置 --------------------------------- */
+
+export const InteractionStepSchema = z
+  .object({
+    /** click=低风险点击；submit=表单提交，需项目显式启用 */
+    type: z.enum(INTERACTION_STEP_TYPES),
+    selector: z.string().trim().min(1, '选择器不能为空').max(300, '选择器长度不能超过 300'),
+    /** 报告中展示的步骤名称 */
+    label: z.string().trim().max(60, '步骤名称长度不能超过 60').optional(),
+    /** 必填，必须与项目 routes[].path 完全一致 */
+    routePath: z.string().trim().min(1, '所属页面路径不能为空').max(500, '页面路径长度不能超过 500'),
+    expect: z.enum(INTERACTION_EXPECT_SIGNALS).default('any'),
+    timeoutMs: z
+      .number({ invalid_type_error: '超时必须为数字毫秒' })
+      .int('超时必须为整数毫秒')
+      .min(INTERACTION_TIMEOUT_MIN_MS, `超时不能小于 ${INTERACTION_TIMEOUT_MIN_MS}ms`)
+      .max(INTERACTION_TIMEOUT_MAX_MS, `超时不能大于 ${INTERACTION_TIMEOUT_MAX_MS}ms`)
+      .default(INTERACTION_DEFAULT_TIMEOUT_MS),
+  })
+  .superRefine((step, ctx) => {
+    if (isDangerousStepText(step.selector)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['selector'],
+        message: '选择器命中危险动作（删除/支付/审批/退出类），禁止配置',
+      });
+    }
+    if (isDangerousStepText(step.routePath)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['routePath'],
+        message: '页面路径命中危险动作（删除/支付/审批/退出类），禁止配置',
+      });
+    }
+  });
+
+export const InteractionConfigSchema = z
+  .object({
+    version: z.literal(1).default(1),
+    /** 默认关闭；显式开启后才执行 submit 类步骤 */
+    submitEnabled: z.boolean().default(false),
+    steps: z
+      .array(InteractionStepSchema)
+      .max(INTERACTION_MAX_STEPS_TOTAL, `交互步骤总数不能超过 ${INTERACTION_MAX_STEPS_TOTAL} 步`)
+      .default([]),
+  })
+  .superRefine((config, ctx) => {
+    const perPage = new Map<string, number>();
+    config.steps.forEach((step, index) => {
+      if (step.type === 'submit' && !config.submitEnabled) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['steps', index, 'type'],
+          message: '未启用表单提交时不能配置 submit 步骤（需先开启 submitEnabled）',
+        });
+      }
+      const count = (perPage.get(step.routePath) ?? 0) + 1;
+      perPage.set(step.routePath, count);
+      if (count > INTERACTION_MAX_STEPS_PER_PAGE) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['steps', index, 'routePath'],
+          message: `页面 ${step.routePath} 的交互步骤超过单页上限 ${INTERACTION_MAX_STEPS_PER_PAGE} 步`,
+        });
+      }
+    });
+  });
+
+/* -------------------------------- 接口期望结构 -------------------------------- */
+
+/** 字段路径：a.b.c 形式，字母/数字/下划线，纯数字段表示数组下标 */
+export const API_EXPECTED_PATH_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$/;
+
+export const ApiExpectedFieldSchema = z.object({
+  path: z
+    .string()
+    .trim()
+    .min(1, '字段路径不能为空')
+    .max(API_EXPECTED_PATH_MAX, `字段路径长度不能超过 ${API_EXPECTED_PATH_MAX}`)
+    .refine(
+      (value) => API_EXPECTED_PATH_PATTERN.test(value),
+      '字段路径只允许 a.b.c 形式（字母/数字/下划线，数字段表示数组下标）',
+    ),
+  type: z.enum(API_EXPECTATION_FIELD_TYPES),
+});
+
+export const ApiExpectationSchema = z.object({
+  name: z.string().trim().max(60, '接口期望名称长度不能超过 60').optional(),
+  /** URL 子串匹配，不做正则 */
+  urlContains: z.string().trim().min(1, '接口 URL 子串不能为空').max(500, '接口 URL 子串长度不能超过 500'),
+  method: z.enum(API_EXPECTATION_METHODS).optional(),
+  requiredFields: z
+    .array(ApiExpectedFieldSchema)
+    .max(API_EXPECTED_FIELD_MAX, `单条接口期望的必需字段不能超过 ${API_EXPECTED_FIELD_MAX} 个`)
+    .default([]),
+  severity: z.enum(API_EXPECTATION_SEVERITIES).default('high'),
+});
+
+export const ApiExpectationsSchema = z.array(ApiExpectationSchema).default([]);
+
+/* --------------------------------- 视觉配置 --------------------------------- */
+
+export const VisualConfigSchema = z.object({
+  /** 默认开启：只读比对，比对失败仅降级该环节 */
+  enabled: z.boolean().default(true),
+  /** 差异像素占比阈值 0~1 */
+  threshold: z
+    .number({ invalid_type_error: '差异阈值必须为数字' })
+    .min(0, '差异阈值不能小于 0')
+    .max(1, '差异阈值不能大于 1')
+    .default(VISUAL_DEFAULT_THRESHOLD),
+  /** 单通道颜色容差 0~128，抑制抗锯齿与字体渲染噪声 */
+  pixelTolerance: z
+    .number({ invalid_type_error: '像素容差必须为数字' })
+    .int('像素容差必须为整数')
+    .min(0, '像素容差不能小于 0')
+    .max(128, '像素容差不能大于 128')
+    .default(VISUAL_DEFAULT_PIXEL_TOLERANCE),
+  /** 单个差异聚类的最小差异像素数 */
+  minClusterPixels: z
+    .number({ invalid_type_error: '最小聚类像素必须为数字' })
+    .int('最小聚类像素必须为整数')
+    .min(0, '最小聚类像素不能小于 0')
+    .default(VISUAL_DEFAULT_MIN_CLUSTER_PIXELS),
+});
+
+/* ---------------------------------- 类型 ---------------------------------- */
+
+export type InteractionStep = z.infer<typeof InteractionStepSchema>;
+export type InteractionConfig = z.infer<typeof InteractionConfigSchema>;
+export type ApiExpectedField = z.infer<typeof ApiExpectedFieldSchema>;
+export type ApiExpectation = z.infer<typeof ApiExpectationSchema>;
+export type ApiExpectations = z.infer<typeof ApiExpectationsSchema>;
+export type VisualConfig = z.infer<typeof VisualConfigSchema>;
+
+/* -------------------------------- 默认值常量 -------------------------------- */
+
+/** 未配置交互时的默认值：无步骤、提交关闭 */
+export const DEFAULT_INTERACTION_CONFIG: Readonly<InteractionConfig> = {
+  version: 1,
+  submitEnabled: false,
+  steps: [],
+};
+
+/** 未配置视觉比对时的默认值：启用、阈值 0.005、容差 16、最小聚类 300 */
+export const DEFAULT_VISUAL_CONFIG: Readonly<VisualConfig> = {
+  enabled: true,
+  threshold: VISUAL_DEFAULT_THRESHOLD,
+  pixelTolerance: VISUAL_DEFAULT_PIXEL_TOLERANCE,
+  minClusterPixels: VISUAL_DEFAULT_MIN_CLUSTER_PIXELS,
+};
+
+/** 未配置接口期望时的默认值：空数组（仅做通用结构检查） */
+export const DEFAULT_API_EXPECTATIONS: readonly ApiExpectation[] = [];
+
+/* ------------------------------ 读库归一化（容错） ------------------------------ */
+
+/** 存量 NULL 或历史非法数据按默认值返回，避免一条坏配置打断项目读取 */
+export function normalizeInteractionConfig(value: unknown): InteractionConfig {
+  const parsed = InteractionConfigSchema.safeParse(value);
+  return parsed.success ? parsed.data : { ...DEFAULT_INTERACTION_CONFIG, steps: [] };
+}
+
+export function normalizeApiExpectations(value: unknown): ApiExpectation[] {
+  const parsed = ApiExpectationsSchema.safeParse(value ?? []);
+  return parsed.success ? parsed.data : [];
+}
+
+export function normalizeVisualConfig(value: unknown): VisualConfig {
+  const parsed = VisualConfigSchema.safeParse(value ?? {});
+  return parsed.success ? parsed.data : { ...DEFAULT_VISUAL_CONFIG };
+}
+
+/* --------------------------- 依赖项目路由的交叉校验 --------------------------- */
+
+export const EnhancementConfigInputSchema = z.object({
+  interactionConfig: InteractionConfigSchema.optional(),
+  apiExpectations: ApiExpectationsSchema.optional(),
+  visualConfig: VisualConfigSchema.optional(),
+});
+
+/**
+ * 生成带项目路由上下文的校验 Schema：
+ * 交互步骤的 routePath 必须命中项目 routes[].path（创建时用请求路由，更新时用合并后的路由）。
+ */
+export function createEnhancementConfigSchema(routes: readonly { path: string }[]) {
+  const routePaths = new Set(routes.map((route) => route.path));
+  return EnhancementConfigInputSchema.superRefine((value, ctx) => {
+    value.interactionConfig?.steps.forEach((step, index) => {
+      if (!routePaths.has(step.routePath)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['interactionConfig', 'steps', index, 'routePath'],
+          message: `页面路径 ${step.routePath} 不存在于项目巡检页面配置`,
+        });
+      }
+    });
+  });
+}
+
+export type EnhancementConfigInput = z.infer<typeof EnhancementConfigInputSchema>;

@@ -22,5 +22,9 @@ export const unauthorized = (message = '未授权') => new AppError('UNAUTHORIZE
 
 export const forbidden = (message: string) => new AppError('FORBIDDEN', message, 403);
 
+/** 基线来源不可用：页面结果不属于该项目、非成功页或缺少截图 */
+export const baselineSourceInvalid = (message: string, details?: unknown) =>
+  new AppError('BASELINE_SOURCE_INVALID', message, 400, details);
+
 export const internal = (message = '服务内部错误', details?: unknown) =>
   new AppError('INTERNAL', message, 500, details);

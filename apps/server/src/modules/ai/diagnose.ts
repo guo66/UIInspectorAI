@@ -78,6 +78,26 @@ const MOCK_TEMPLATES: Record<string, { category: string; rootCause: string; sugg
     rootCause: '后端接口返回 5xx 或请求在连接层失败，可能由服务异常、超时或鉴权失效引起。',
     suggestion: '查看服务端日志定位 5xx 根因；前端为关键请求增加超时、重试与错误提示；确认鉴权 token 未过期。',
   },
+  'visual-change': {
+    category: 'layout',
+    rootCause: '页面渲染结果与基线截图存在像素差异，常见原因包含样式覆盖、布局容器尺寸调整、组件顺序变化或动态内容。',
+    suggestion: '对照差异区域截图确认是否符合本次发布预期；预期内变更请更新基线，非预期变更检查最近改动的样式与组件。',
+  },
+  'click-no-response': {
+    category: 'interaction',
+    rootCause: '点击后超时内没有 DOM 变化、网络请求、路由变化或可见反馈，事件监听未绑定或被其他逻辑阻断。',
+    suggestion: '确认元素是否绑定事件（框架中检查事件名与作用域）；排查 preventDefault/冒泡拦截与浮层遮挡；补充加载态或结果提示。',
+  },
+  'api-structure': {
+    category: 'network',
+    rootCause: '接口响应内容不符合预期结构（非法 JSON、空响应体、返回 HTML 登录页或字段缺失/类型不符），前端读取时可能抛错或渲染中断。',
+    suggestion: '核对接口实际返回体与前端取值路径；为响应做结构校验与默认值兜底；会话失效场景统一由前端拦截器跳转登录页。',
+  },
+  'form-submit': {
+    category: 'interaction',
+    rootCause: '表单提交未发出请求、请求无响应返回，或提交后没有任何成功/失败提示，用户无法确认提交结果。',
+    suggestion: '检查提交按钮是否阻止默认行为但未发起请求、接口是否超时；提交后补充成功与失败提示，并在请求期间禁用按钮防重复提交。',
+  },
 };
 
 function mockDiagnosis(input: DiagnoseInput): DiagnosisOutput {

@@ -38,6 +38,10 @@ export const ISSUE_TYPES = [
   'image-broken',
   'console-error',
   'network-error',
+  'visual-change',
+  'click-no-response',
+  'api-structure',
+  'form-submit',
 ] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number];
 
@@ -50,6 +54,10 @@ export const ISSUE_TYPE_LABELS: Record<IssueType, string> = {
   'image-broken': '图片加载失败',
   'console-error': 'Console 错误',
   'network-error': '接口/请求异常',
+  'visual-change': '页面视觉布局变化',
+  'click-no-response': '点击无响应',
+  'api-structure': '接口响应结构异常',
+  'form-submit': '表单提交异常',
 };
 
 /** 规则 ID */
@@ -62,6 +70,10 @@ export const RULE_IDS = {
   imageBroken: 'R6_image_broken',
   consoleError: 'R7_console_error',
   networkError: 'R8_network_error',
+  visualChange: 'R9_visual_change',
+  clickNoResponse: 'R10_click_no_response',
+  apiStructure: 'R11_api_structure',
+  formSubmit: 'R12_form_submit',
 } as const;
 export type RuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
 

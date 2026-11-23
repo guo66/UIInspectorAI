@@ -5,6 +5,8 @@
 | 用途/覆盖风险 | 脚本位置 | 运行命令 | 环境与前置条件 |
 |---|---|---|---|
 | 规则引擎与 AI 层单元测试 | `apps/server/test/` | `npm run test` | 无需服务；Node >= 20.11 |
+| 增强配置契约与校验矩阵单测（req#1 T2） | `apps/server/test/enhancement-config.test.ts` | `npm run test`（按文件名 `vitest run test/enhancement-config.test.ts`） | 无需服务；覆盖交互步骤/接口期望/视觉配置 Zod 矩阵、默认值与读库归一化 |
+| 增强配置与基线 API 冒烟（req#1 T2） | `scripts/smoke-enhancement-config.mjs` | `SMOKE_BASE=http://<后端> [MOCK_BASE=http://<靶站>] [SMOKE_DB_FILE=<sqlite绝对路径>] node scripts/smoke-enhancement-config.mjs` | 后端已启动；`SMOKE_BASE` 必填。提供 `MOCK_BASE` 时执行真实巡检 + 基线人工覆盖/幂等/跨项目拒绝/删除全流程；`SMOKE_DB_FILE` 缺省按 `DATA_DIR`（默认 `./data`）推导，用于核对 `user_version=2` 与新列/新表。不得写死端口，工作区后端用 18001、靶站用 `MOCK_PORT`（默认 18003） |
 | 三 workspace 类型检查 | — | `npm run typecheck` | 依赖已安装 |
 | 前端生产构建 | `apps/web` | `npm run build` | 依赖已安装 |
 | 阶段 1 接口验收 | `scripts/smoke-stage1.mjs` | `node scripts/smoke-stage1.mjs` | 后端已启动 |

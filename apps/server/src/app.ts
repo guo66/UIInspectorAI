@@ -8,6 +8,7 @@ import { AppError } from './lib/errors.js';
 import { ok } from './lib/http.js';
 import { logger } from './lib/logger.js';
 import { projectsRoutes } from './routes/projects.js';
+import { baselinesRoutes } from './routes/baselines.js';
 import { inspectionsRoutes } from './routes/inspections.js';
 import { filesRoutes } from './routes/files.js';
 import { issuesRoutes } from './routes/issues.js';
@@ -85,6 +86,11 @@ export async function buildApp() {
         hasApiKey: Boolean(config.ai.apiKey),
       },
       browser: { channel: config.browser.channel, headless: config.browser.headless },
+      enhancement: {
+        interactionEnabled: config.enhancement.interactionEnabled,
+        visualCompareEnabled: config.enhancement.visualCompareEnabled,
+        maxStepsPerPage: config.enhancement.maxStepsPerPage,
+      },
       allowedHosts: config.allowedHosts,
     };
     return reply.code(dbOk ? 200 : 503).send(ok(payload));
@@ -93,6 +99,7 @@ export async function buildApp() {
   await app.register(
     async (api) => {
       await api.register(projectsRoutes);
+      await api.register(baselinesRoutes);
       await api.register(inspectionsRoutes);
       await api.register(filesRoutes);
       await api.register(issuesRoutes);

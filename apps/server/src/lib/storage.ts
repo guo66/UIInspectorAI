@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { internal } from './errors.js';
 
 /** 相对 storage 的子目录 */
-export type StorageBucket = 'screenshots' | 'snapshots' | 'reports';
+export type StorageBucket = 'screenshots' | 'snapshots' | 'reports' | 'visual-baselines' | 'visual-diffs';
 
 export function bucketDir(bucket: StorageBucket, subId?: string): string {
   const dir = path.join(config.storageDir, bucket, ...(subId ? [subId] : []));

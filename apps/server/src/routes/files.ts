@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { notFound } from '../lib/errors.js';
 import { absoluteFromRelative } from '../lib/storage.js';
 import { parseId } from '../lib/validate.js';
+import { getBaselineScreenshot } from '../repositories/baselines.js';
 import { getPageResultPaths } from '../repositories/inspections.js';
 
 export const filesRoutes: FastifyPluginAsync = async (app) => {
@@ -25,5 +26,17 @@ export const filesRoutes: FastifyPluginAsync = async (app) => {
     const abs = absoluteFromRelative(paths.snapshot);
     if (!fs.existsSync(abs)) throw notFound('快照文件不存在');
     return reply.header('cache-control', 'private, max-age=3600').type('text/plain; charset=utf-8').send(fs.readFileSync(abs));
+  });
+
+  // req#1：视觉基线截图（基线列表返回的 imageUrl 指向这里）
+  app.get('/files/baseline/:baselineId', async (request, reply) => {
+    const { baselineId } = request.params as { baselineId: string };
+    const found = getBaselineScreenshot(parseId(baselineId));
+    if (!found) throw notFound('基线不存在');
+    if (!fs.existsSync(found.absPath)) throw notFound('基线截图文件不存在');
+    return reply
+      .header('cache-control', 'private, max-age=3600')
+      .type('image/png')
+      .send(fs.createReadStream(found.absPath));
   });
 };

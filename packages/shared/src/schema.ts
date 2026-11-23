@@ -7,6 +7,12 @@ import {
   PAGE_STATUSES,
   SEVERITIES,
 } from './constants.js';
+import {
+  ApiExpectationsSchema,
+  BASELINE_SOURCES,
+  InteractionConfigSchema,
+  VisualConfigSchema,
+} from './enhancement.js';
 
 /* ---------------------------------- 基础 ---------------------------------- */
 
@@ -81,6 +87,12 @@ const ProjectBaseSchema = z.object({
   loginConfig: LoginConfigSchema.optional(),
   routes: z.array(RouteSchema).min(1, '至少配置一个巡检页面').max(100),
   aiEnabled: z.boolean().default(true),
+  /** req#1：交互步骤与提交开关；缺省按默认值（无步骤、提交关闭） */
+  interactionConfig: InteractionConfigSchema.optional(),
+  /** req#1：接口响应结构期望；缺省空数组（仅通用结构检查） */
+  apiExpectations: ApiExpectationsSchema.optional(),
+  /** req#1：视觉比对开关与阈值；部分字段缺省按默认值 */
+  visualConfig: VisualConfigSchema.optional(),
 });
 
 export const ProjectCreateSchema = ProjectBaseSchema.superRefine((val, ctx) => {
@@ -112,6 +124,10 @@ export const ProjectDtoSchema = z.object({
   loginConfig: LoginConfigSchema.nullable(),
   routes: z.array(RouteSchema),
   aiEnabled: z.boolean(),
+  /** req#1：未配置时返回默认值（无步骤/提交关闭、空数组、视觉启用阈值 0.005） */
+  interactionConfig: InteractionConfigSchema,
+  apiExpectations: ApiExpectationsSchema,
+  visualConfig: VisualConfigSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
   lastInspectionStatus: InspectionStatusSchema.nullable().optional(),
@@ -165,6 +181,12 @@ export const NetworkEntrySchema = z.object({
   resourceType: z.string().optional(),
   failure: z.string().optional(),
   durationMs: z.number().optional(),
+  /** req#1：xhr/fetch 响应元数据（向后兼容，旧数据缺省） */
+  contentType: z.string().max(120).optional(),
+  bodyLen: z.number().optional(),
+  /** ≤512 字符，已脱敏 */
+  bodyPreview: z.string().max(512).optional(),
+  bodyTruncated: z.boolean().optional(),
 });
 
 export const DomSummarySchema = z.object({
@@ -213,6 +235,28 @@ export const PageResultDtoSchema = z.object({
   hasSnapshot: z.boolean(),
   issueCount: z.number().int().nonnegative(),
   error: z.string().nullable(),
+});
+
+/* -------------------------------- 视觉基线 -------------------------------- */
+
+/** 基线来源：巡检自动建立 / 人工指定覆盖 */
+export const BaselineSourceSchema = z.enum(BASELINE_SOURCES);
+
+export const VisualBaselineDtoSchema = z.object({
+  id: IdSchema,
+  routePath: z.string(),
+  routeName: z.string().nullable(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  source: BaselineSourceSchema,
+  updatedAt: z.string(),
+  imageUrl: z.string(),
+});
+
+/** 人工覆盖基线：用同项目某次巡检的成功页截图建立基线 */
+export const VisualBaselineCreateSchema = z.object({
+  routePath: z.string().trim().min(1, '页面路径不能为空').max(500, '页面路径长度不能超过 500'),
+  pageResultId: IdSchema,
 });
 
 /* --------------------------------- 异常 ---------------------------------- */

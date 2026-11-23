@@ -6,13 +6,55 @@ import { logger } from '../lib/logger.js';
 
 let instance: Database.Database | null = null;
 
-/** 幂等建表：schema.sql 全部使用 CREATE ... IF NOT EXISTS */
+/** 当前数据库结构版本；提升时在 runMigrations 中补对应步骤 */
+const SCHEMA_VERSION = 2;
+
+/**
+ * 存量库补列清单：schema.sql 的 CREATE TABLE IF NOT EXISTS 不给已存在的表加列，
+ * 因此每次启动按 PRAGMA table_info 判断后补列，重复执行无副作用。
+ */
+const COLUMN_MIGRATIONS: { table: string; columns: Record<string, string> }[] = [
+  {
+    table: 'projects',
+    columns: { interaction_config: 'TEXT', api_expectations: 'TEXT', visual_config: 'TEXT' },
+  },
+  {
+    table: 'page_results',
+    columns: { interaction_log: 'TEXT', visual_diff: 'TEXT' },
+  },
+];
+
+function existingColumns(db: Database.Database, table: string): Set<string> {
+  const rows = db.pragma(`table_info(${table})`) as { name: string }[];
+  return new Set(rows.map((row) => row.name));
+}
+
+/** 只加不删：补齐缺失列，返回本次新增的列（供启动日志） */
+function addMissingColumns(db: Database.Database): string[] {
+  const added: string[] = [];
+  for (const { table, columns } of COLUMN_MIGRATIONS) {
+    const existing = existingColumns(db, table);
+    for (const [column, type] of Object.entries(columns)) {
+      if (existing.has(column)) continue;
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      added.push(`${table}.${column}`);
+    }
+  }
+  return added;
+}
+
+/** 幂等建表 + 补列：schema.sql 全部使用 CREATE ... IF NOT EXISTS */
 function runMigrations(db: Database.Database): void {
   const schemaPath = path.join(import.meta.dirname, 'schema.sql');
   const sql = fs.readFileSync(schemaPath, 'utf8');
   db.exec(sql);
+
+  const added = addMissingColumns(db);
   const version = db.pragma('user_version', { simple: true }) as number;
-  if (version < 1) db.pragma('user_version = 1');
+  if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
+  if (added.length > 0) {
+    logger.info({ added, fromVersion: version, toVersion: SCHEMA_VERSION }, '数据库结构迁移完成');
+  }
 }
 
 export function getDb(): Database.Database {
