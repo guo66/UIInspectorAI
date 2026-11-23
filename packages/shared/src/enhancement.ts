@@ -298,13 +298,46 @@ export function normalizeVisualConfig(value: unknown): VisualConfig {
 export const INTERACTION_OUTCOMES = ['responded', 'no-response', 'skipped', 'refused'] as const;
 export type InteractionOutcome = (typeof INTERACTION_OUTCOMES)[number];
 
+/**
+ * 提交步骤结论（设计 §5 S1~S7）：
+ * ok=S6 响应 2xx 且有可见反馈；error-shown=S4 响应非 2xx 且有明确错误提示；
+ * no-request=S1 超时内未发出请求；no-response=S2 请求已发出但超时无响应；
+ * no-feedback=S3 响应 2xx 但无任何可见反馈；error-no-feedback=S5 响应非 2xx 且无反馈；
+ * request-failed=S7 请求失败（连接错误/被中断）。
+ */
+export const SUBMIT_OUTCOMES = [
+  'ok',
+  'error-shown',
+  'no-request',
+  'no-response',
+  'no-feedback',
+  'error-no-feedback',
+  'request-failed',
+] as const;
+export type SubmitOutcome = (typeof SUBMIT_OUTCOMES)[number];
+
+/** 步骤记录的 outcome 允许值：点击结论（responded/no-response/skipped/refused）与提交结论（S1~S7）的并集，no-response 两类共用 */
+export const STEP_OUTCOMES = [
+  'responded',
+  'no-response',
+  'skipped',
+  'refused',
+  'ok',
+  'error-shown',
+  'no-request',
+  'no-feedback',
+  'error-no-feedback',
+  'request-failed',
+] as const;
+export type StepOutcome = (typeof STEP_OUTCOMES)[number];
+
 /** 跳过/拒绝原因（写入 interaction_log，供前端与排查展示） */
 export const INTERACTION_SKIP_REASONS = [
   'globally_disabled',
   'route_unmatched',
   'route_mismatch',
   'submit_disabled',
-  /** 提交类步骤已启用但执行器尚未接入（T5 范围内不执行写操作，T6 接入后移除） */
+  /** 历史值：T5 阶段提交类步骤尚未接入执行器时使用，T6 起不再产出（保留以兼容存量日志） */
   'submit_pending',
   'step_limit',
   'dangerous_selector',
@@ -335,6 +368,26 @@ export const InteractionSignalsSchema = z.object({
 });
 export type InteractionSignals = z.infer<typeof InteractionSignalsSchema>;
 
+/** 提交步骤的请求事实（不保存响应体，只留定位用的元数据） */
+export const SubmitRequestInfoSchema = z.object({
+  url: z.string().max(500).optional(),
+  method: z.string().max(16).optional(),
+  status: z.number().int().optional(),
+  durationMs: z.number().int().min(0).optional(),
+  /** 请求失败原因（连接错误/被中断），对应 S7 */
+  failure: z.string().max(120).optional(),
+});
+export type SubmitRequestInfo = z.infer<typeof SubmitRequestInfoSchema>;
+
+/** 提交步骤的可见反馈事实：kind=success/error/none，explicitError 为错误关键词命中 */
+export const SubmitFeedbackSchema = z.object({
+  kind: z.enum(['none', 'success', 'error']),
+  explicitError: z.boolean().optional(),
+  /** 反馈文本样本（≤200 字符，不外传整段 DOM） */
+  text: z.string().max(200).optional(),
+});
+export type SubmitFeedback = z.infer<typeof SubmitFeedbackSchema>;
+
 /** 单步执行记录（落 page_results.interaction_log） */
 export const InteractionStepLogSchema = z.object({
   stepIndex: z.number().int().min(0),
@@ -342,7 +395,7 @@ export const InteractionStepLogSchema = z.object({
   label: z.string().max(60).optional(),
   selector: z.string().max(300),
   routePath: z.string().max(500),
-  outcome: z.enum(INTERACTION_OUTCOMES),
+  outcome: z.enum(STEP_OUTCOMES),
   signals: InteractionSignalsSchema.optional(),
   durationMs: z.number().int().min(0).optional(),
   bbox: InteractionBBoxSchema.optional(),
@@ -352,6 +405,14 @@ export const InteractionStepLogSchema = z.object({
   /** 该步声明的期望信号与实际生效超时（便于复核判定口径） */
   expect: z.enum(INTERACTION_EXPECT_SIGNALS).optional(),
   timeoutMs: z.number().int().min(0).optional(),
+  /** 提交步骤的请求事实：只记录 URL/方法/状态/耗时/失败原因，不保存响应体 */
+  request: SubmitRequestInfoSchema.optional(),
+  /** 提交步骤的可见反馈事实（文本样本 ≤200 字符） */
+  feedback: SubmitFeedbackSchema.optional(),
+  /** 执行时项目是否启用提交（运行期复核依据） */
+  submitEnabled: z.boolean().optional(),
+  /** 提交观察窗口（毫秒） */
+  submitWindowMs: z.number().int().min(0).optional(),
 });
 export type InteractionStepLog = z.infer<typeof InteractionStepLogSchema>;
 

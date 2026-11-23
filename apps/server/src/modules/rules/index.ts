@@ -11,6 +11,7 @@ import { networkErrorRule } from './networkError.js';
 import { apiStructureRule } from './apiStructure.js';
 import { visualChangeRule } from './visualChange.js';
 import { clickNoResponseRule } from './clickNoResponse.js';
+import { formSubmitRule } from './formSubmit.js';
 import type { Rule, RuleContext } from './types.js';
 
 /** 规则注册表：新增规则只需在此追加，执行器与 API 无需改动 */
@@ -26,6 +27,7 @@ export const rules: readonly Rule[] = [
   apiStructureRule,
   visualChangeRule,
   clickNoResponseRule,
+  formSubmitRule,
 ];
 
 export type { Rule, RuleContext } from './types.js';

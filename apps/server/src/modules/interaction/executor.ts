@@ -5,9 +5,11 @@ import type {
   InteractionSkipReason,
   InteractionStep,
   InteractionStepLog,
+  NetworkEntry,
 } from '@uiai/shared';
 import { logger } from '../../lib/logger.js';
 import { decideStep, isDangerousElement } from './guard.js';
+import { executeSubmitStep } from './submit.js';
 
 /**
  * 交互执行器：按项目配置点击低风险元素，采集四类响应信号。
@@ -32,6 +34,8 @@ export interface RunInteractionInput {
   maxStepsPerPage: number;
   /** 供网络信号判定：点击前后接口请求数差值 */
   getRequestCount: () => number;
+  /** 采集器网络日志（提交步骤据此定位请求方法/状态/失败原因） */
+  networkLog: readonly NetworkEntry[];
   /** 仅首屏记录“所属页面已被删除”的存量步骤，避免每页重复 */
   includeUnmatchedSteps?: boolean;
 }
@@ -358,12 +362,6 @@ export async function runInteractionSteps(input: RunInteractionInput): Promise<R
       continue;
     }
 
-    // 提交类步骤的判定与执行由后续任务接入；本任务不执行任何写操作
-    if (step.type === 'submit') {
-      log.push(skipped(step, index, 'submit_pending'));
-      continue;
-    }
-
     if (page.isClosed()) {
       log.push(skipped(step, index, 'page_closed'));
       navigated = true;
@@ -412,6 +410,28 @@ export async function runInteractionSteps(input: RunInteractionInput): Promise<R
     const requestsBefore = getRequestCount();
     const urlBefore = page.url();
     const startedAt = Date.now();
+
+    // 提交类步骤：复用同一套安全门与观察器，点击后在窗口内采集请求/响应/反馈。
+    // 判定（S1~S7 → 缺陷）在 rules/formSubmit.ts，本处只产出事实与结论。
+    if (step.type === 'submit') {
+      const submitLog = await executeSubmitStep({
+        page,
+        step,
+        stepIndex: index,
+        bbox,
+        elementText,
+        networkLog: input.networkLog,
+        getRequestCount,
+        readSignals: () => readSignals(page, urlBefore, requestsBefore, getRequestCount),
+      });
+      await page.evaluate(STOP_SCRIPT).catch(() => undefined);
+      log.push(submitLog);
+      if (submitLog.signals?.routeChanged) {
+        navigated = true;
+        logger.info({ routePath, selector: step.selector }, '提交后路由变化，本页后续步骤停止');
+      }
+      continue;
+    }
 
     try {
       await page.locator(step.selector).first().click({ timeout: Math.min(timeoutMs, CLICK_TIMEOUT_CAP_MS) });

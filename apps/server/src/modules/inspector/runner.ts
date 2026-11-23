@@ -153,6 +153,7 @@ async function runInspection(inspectionId: string): Promise<void> {
             interactionEnabled: config.enhancement.interactionEnabled,
             maxStepsPerPage: Math.min(config.enhancement.maxStepsPerPage, INTERACTION_MAX_STEPS_PER_PAGE),
             getRequestCount: collectors.apiRequestCount,
+            networkLog: collectors.networkLog,
             // 存量配置引用已删除页面时只在首屏记录一次 route_unmatched，避免每页重复
             includeUnmatchedSteps: index === 0,
           });

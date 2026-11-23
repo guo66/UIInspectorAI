@@ -285,6 +285,75 @@ const CLIPPED = LAYOUT('推广位', `
 <p class="hint">容器 overflow:hidden，页面没有横向滚动条，但横幅右侧被裁切不可见。</p>
 `);
 
+/* -------------------- req#1 T6：表单提交靶页（S1~S4 各一例） -------------------- */
+
+// 正常提交：POST 200 后展示成功反馈（S6 零误报）
+const SUBMIT_OK = LAYOUT('提交正常', `
+<h1>订单提交 <span class="badge">正常</span></h1>
+<form id="submit-form" class="card" style="max-width:520px">
+  <div class="k">金额</div>
+  <input id="amount" name="amount" value="100" style="width:100%;padding:8px;margin:8px 0 12px;border:1px solid #d1d5db;border-radius:6px" />
+  <button id="submit-normal" class="primary" type="submit">提交订单</button>
+  <div id="result" role="status" aria-live="polite" style="margin-top:12px;font-size:13px"></div>
+</form>
+<p class="hint">正常提交页：提交后接口返回 200 并显示“保存成功”，不应产生提交类缺陷。</p>
+<script>
+document.getElementById('submit-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  fetch('/api/submit-ok', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ amount: document.getElementById('amount').value }),
+  })
+    .then(function (res) { return res.json().catch(function () { return {}; }); })
+    .then(function (data) {
+      document.getElementById('result').textContent = (data && data.message) || '保存成功';
+    })
+    .catch(function () { document.getElementById('result').textContent = '保存失败：网络错误'; });
+});
+</script>
+`);
+
+// 提交缺陷：四个按钮分别对应 S1 未发出请求 / S2 请求无响应 / S3 无成功反馈 / S4 错误提示
+const SUBMIT_BROKEN = LAYOUT('提交异常', `
+<h1>订单提交 <span class="badge">缺陷样本</span></h1>
+<p class="hint">提交窗口 5000ms；四个按钮分别对应 S1/S2/S3/S4，其中 S4 属可接受的校验失败反馈（零误报对照）。</p>
+<div class="cards">
+  <div class="card"><div class="k">S1 未发出请求</div><div style="margin-top:8px"><button id="submit-dead" type="button">提交（无绑定）</button></div></div>
+  <div class="card"><div class="k">S2 请求无响应</div><div style="margin-top:8px"><button id="submit-hang" type="button">提交（接口挂起）</button></div></div>
+  <div class="card"><div class="k">S3 无成功反馈</div><div style="margin-top:8px"><button id="submit-silent" type="button">提交（静默成功）</button></div></div>
+  <div class="card"><div class="k">S4 错误提示</div><div style="margin-top:8px"><button id="submit-error" type="button">提交（校验失败）</button></div></div>
+</div>
+<div id="result" role="status" aria-live="polite" style="margin-top:12px;font-size:13px"></div>
+<script>
+document.getElementById('submit-dead').addEventListener('click', function (e) { e.preventDefault(); });
+document.getElementById('submit-hang').addEventListener('click', function () {
+  fetch('/api/submit-hang', { method: 'POST' })
+    .then(function () {})
+    .catch(function () {});
+});
+document.getElementById('submit-silent').addEventListener('click', function () {
+  fetch('/api/submit-ok', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    .then(function () {})
+    .catch(function () {});
+});
+document.getElementById('submit-error').addEventListener('click', function () {
+  fetch('/api/submit-invalid', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    .then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        return { message: (data && data.message) || '请求被拒绝' };
+      });
+    })
+    .then(function (info) {
+      document.getElementById('result').textContent = '提交失败：' + info.message;
+    })
+    .catch(function () {
+      document.getElementById('result').textContent = '提交失败：网络错误，请重试';
+    });
+});
+</script>
+`);
+
 /* ------------- req#1 T4：接口响应结构缺陷页（每页只触发一类判定） ------------- */
 
 // 缺陷 9：接口结构异常导致主内容区为空（A4 期望字段不符 + R1 白屏联动）
@@ -394,6 +463,7 @@ function html(res, body, status = 200) {
 const PROTECTED = new Set([
   '/dashboard', '/orders', '/reports', '/settings', '/overlap', '/empty', '/clipped', '/slow', '/layout',
   '/api-broken', '/api-invalid', '/api-empty-body', '/api-html-body', '/api-large', '/no-response',
+  '/submit-ok', '/submit-broken',
 ]);
 
 const server = http.createServer((req, res) => {
@@ -444,6 +514,25 @@ const server = http.createServer((req, res) => {
     return json(res, 200, { big: 'x'.repeat(300 * 1024), total: 1 });
   }
 
+  // ---- req#1 T6：表单提交靶数据 ----
+  if (pathname === '/api/submit-ok' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => json(res, 200, { ok: true, message: '保存成功' }));
+    return;
+  }
+  if (pathname === '/api/submit-hang' && req.method === 'POST') {
+    // 永不结束响应：模拟提交接口挂起（S2）；60s 后主动销毁，避免连接长期占用
+    setTimeout(() => { try { res.destroy(); } catch { /* 已关闭 */ } }, 60_000);
+    return;
+  }
+  if (pathname === '/api/submit-invalid' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => json(res, 400, { ok: false, message: '金额不能为空' }));
+    return;
+  }
+
   // 视觉比对靶页变体切换（供冒烟脚本使用，不要求登录态）
   if (pathname === '/api/mock/layout') {
     if (req.method === 'POST') {
@@ -487,6 +576,8 @@ const server = http.createServer((req, res) => {
   if (pathname === '/clipped') return html(res, CLIPPED);
   if (pathname === '/empty') return html(res, EMPTY);
   if (pathname === '/layout') return html(res, LAYOUT_PAGE());
+  if (pathname === '/submit-ok') return html(res, SUBMIT_OK);
+  if (pathname === '/submit-broken') return html(res, SUBMIT_BROKEN);
   if (pathname === '/api-broken') return html(res, API_BROKEN);
   if (pathname === '/api-invalid') return html(res, API_INVALID);
   if (pathname === '/api-empty-body') return html(res, API_EMPTY_BODY);
@@ -516,8 +607,9 @@ server.on('error', (err) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`[mock-site] 演示业务系统已启动：http://${HOST}:${PORT}`);
-  console.log('[mock-site] 账号 demo / demo123；页面：/dashboard /orders /reports /settings /overlap /empty /slow /layout');
+  console.log('[mock-site] 账号 demo / demo123；页面：/dashboard /orders /reports /settings /overlap /empty /slow /layout /submit-ok /submit-broken');
   console.log('[mock-site] 视觉比对变体：GET/POST /api/mock/layout {variant:1|2}');
   console.log('[mock-site] 接口结构缺陷页：/api-broken /api-invalid /api-empty-body /api-html-body /api-large');
   console.log('[mock-site] 交互巡检页：/no-response（#btn-save/#btn-disabled/#btn-dead/#btn-network/#btn-route/#btn-danger-text）');
+  console.log('[mock-site] 表单提交页：/submit-ok（#submit-normal）、/submit-broken（#submit-dead/#submit-hang/#submit-silent/#submit-error）');
 });

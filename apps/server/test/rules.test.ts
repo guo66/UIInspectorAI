@@ -45,9 +45,9 @@ describe('规则引擎', () => {
     expect(issues).toHaveLength(0);
   });
 
-  it('注册表包含 11 条规则且 id 唯一', () => {
-    expect(rules).toHaveLength(11);
-    expect(new Set(rules.map((r) => r.id)).size).toBe(11);
+  it('注册表包含 12 条规则且 id 唯一', () => {
+    expect(rules).toHaveLength(12);
+    expect(new Set(rules.map((r) => r.id)).size).toBe(12);
   });
 
   describe('R1 白屏', () => {
