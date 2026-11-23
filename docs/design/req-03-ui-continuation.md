@@ -198,6 +198,7 @@ req#2 的 `#9`/`#10` 曾在 2026-11-23 11:48 被引擎绕过前置保护提前�
 
 1. `#14` 的基线提交为 `ddbfa0d`（不是 `#13` 早期端点 `cc113e1`），开工核对 `git log --oneline -3` 与 `git status`；三页标签**不重做**，交付时按本表复核即可（计算样式 = 令牌，第 ⑦ 组断言覆盖 `/reports`、`/reports/<id>`、`/inspections/<id>`）。
 2. `#14` 的证据 README 必须含「被测提交」字段，并写明采集时刻与被测提交的先后关系（先采集后提交时给出等价性依据：渲染文件 mtime 早于采集、提交后渲染文件无新写入、`git status` 干净）。此为 `#13` 审查 §三.1 转入的硬要求，缺失不计入证据集。
+3. **已知缺陷（待改，归 `#14` 首提交）**：第 ⑦ 组的 primary 族底色期望按模板 `` `--uiai-${family}-bg` `` 探测（`scripts/check-ui-rules.mjs:604–606`），而 `styles.css` 只有 `--uiai-primary-subtle`，没有 `--uiai-primary-bg`。影响：primary 标签一旦出现在 `/inspections`、`/issues`、`/reports/<id>`，探测值为空即被判偏离——是**假失败**方向（门禁变红，不会静默放行），当前三路由无 primary 标签故未触发，`#13` 的 140 ok 成立。修法二选一：脚本 primary 族改期望 `--uiai-primary-subtle`，或补一条 `--uiai-primary-bg` 令牌；修后必须复跑并把新计数写入 `#14`，不得沿用 140。
 
 ## 6 验收与交接
 
