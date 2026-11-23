@@ -190,6 +190,27 @@ export const NetworkEntrySchema = z.object({
   bodyTruncated: z.boolean().optional(),
 });
 
+/**
+ * req#1：XHR/fetch 响应样本，规则的输入契约。
+ * 只在采集内存与规则层之间传递，完整 body 不落库；落库仅 NetworkEntry 的元数据与脱敏预览。
+ */
+export const ApiResponseSampleSchema = z.object({
+  url: z.string(),
+  method: z.string(),
+  status: z.number(),
+  contentType: z.string(),
+  /** 响应体文本，最长 256KB（超出部分截断） */
+  bodyText: z.string(),
+  /** 响应体真实字节数（截断前） */
+  bodyBytes: z.number(),
+  /** 超过读取上限，已截断：不参与 JSON 解析与字段断言 */
+  truncated: z.boolean(),
+  /** 跨域不可读或读取超时：跳过该条的结构检查 */
+  unreadable: z.boolean(),
+  /** 响应完成时间（毫秒），用于与交互步骤对齐 */
+  ts: z.number(),
+});
+
 export const DomSummarySchema = z.object({
   title: z.string(),
   htmlLen: z.number(),

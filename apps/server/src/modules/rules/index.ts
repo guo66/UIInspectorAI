@@ -8,6 +8,7 @@ import { horizontalOverflowRule } from './horizontalOverflow.js';
 import { imageBrokenRule } from './imageBroken.js';
 import { mainAreaSizeRule } from './mainAreaSize.js';
 import { networkErrorRule } from './networkError.js';
+import { apiStructureRule } from './apiStructure.js';
 import { visualChangeRule } from './visualChange.js';
 import type { Rule, RuleContext } from './types.js';
 
@@ -21,6 +22,7 @@ export const rules: readonly Rule[] = [
   imageBrokenRule,
   consoleErrorRule,
   networkErrorRule,
+  apiStructureRule,
   visualChangeRule,
 ];
 

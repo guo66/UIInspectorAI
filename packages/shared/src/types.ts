@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type {
   ConsoleEntrySchema,
+  ApiResponseSampleSchema,
   DiagnosisDtoSchema,
   DomSummarySchema,
   InspectionDtoSchema,
@@ -37,6 +38,7 @@ export type {
 };
 export type ConsoleEntry = z.infer<typeof ConsoleEntrySchema>;
 export type NetworkEntry = z.infer<typeof NetworkEntrySchema>;
+export type ApiResponseSample = z.infer<typeof ApiResponseSampleSchema>;
 export type DomSummary = z.infer<typeof DomSummarySchema>;
 export type ProjectDto = z.infer<typeof ProjectDtoSchema>;
 export type InspectionDto = z.infer<typeof InspectionDtoSchema>;

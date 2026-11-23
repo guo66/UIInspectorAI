@@ -1,13 +1,26 @@
 import path from 'node:path';
 import type { Page } from 'playwright';
-import type { ConsoleEntry, DomSummary, NetworkEntry } from '@uiai/shared';
+import type { ApiResponseSample, ConsoleEntry, DomSummary, NetworkEntry } from '@uiai/shared';
+import { redactText } from '../../lib/redact.js';
 import { bucketDir, toRelativeStoragePath, writeStorageFile } from '../../lib/storage.js';
 
 const MAX_ENTRIES = 200;
+/** 单条响应体读取上限：超出后只保留前 256KB，且不参与 JSON 解析与字段断言 */
+const MAX_BODY_BYTES = 256 * 1024;
+/** 响应体结算默认超时（设计 §2：页面采集阶段统一结算 2s） */
+const API_BODY_TIMEOUT_MS = 2000;
+/** 落库预览长度上限（脱敏后） */
+const BODY_PREVIEW_CHARS = 512;
+/** 需要读体的资源类型：只有 XHR/fetch 是接口调用 */
+const API_RESOURCE_TYPES = new Set(['xhr', 'fetch']);
 
 export interface PageCollectors {
   consoleLog: ConsoleEntry[];
   networkLog: NetworkEntry[];
+  /** XHR/fetch 响应样本（按响应完成时间排序），供接口结构规则消费 */
+  apiResponses: ApiResponseSample[];
+  /** 等待进行中的响应体读取结束；超时或读取失败只标记 unreadable，不抛错 */
+  settleApiBodies: (opts?: { timeoutMs?: number }) => Promise<void>;
   mainStatus: () => number | null;
   detach: () => void;
 }
@@ -16,8 +29,11 @@ export interface PageCollectors {
 export function attachCollectors(page: Page): PageCollectors {
   const consoleLog: ConsoleEntry[] = [];
   const networkLog: NetworkEntry[] = [];
+  const apiResponses: ApiResponseSample[] = [];
   const requestStart = new Map<string, number>();
+  const pendingBodies: Promise<void>[] = [];
   let mainStatus: number | null = null;
+  let settled = false;
 
   const pushConsole = (entry: ConsoleEntry) => {
     if (consoleLog.length < MAX_ENTRIES) consoleLog.push(entry);
@@ -45,9 +61,52 @@ export function attachCollectors(page: Page): PageCollectors {
     if (networkLog.length < MAX_ENTRIES * 5) requestStart.set(url, Date.now());
   };
 
+  /** 落库预览：折叠空白 + 脱敏后截断，避免把凭据或整段 body 写入数据库 */
+  const previewOf = (text: string): string | undefined => {
+    // 先截断再脱敏：脱敏正则在大字符串上开销明显，预览只需前若干字符
+    const compact = text.replace(/\s+/g, ' ').trim().slice(0, BODY_PREVIEW_CHARS * 4);
+    if (!compact) return undefined;
+    return redactText(compact).slice(0, BODY_PREVIEW_CHARS);
+  };
+
+  /**
+   * 读取单条响应体并写入 NetworkEntry 元数据。
+   * 失败路径（跨域不可读、读取超时、页面跳转中断）只标记 unreadable，绝不让异常冒泡影响采集。
+   */
+  const readApiBody = async (
+    res: { body: () => Promise<Buffer | null> },
+    entry: NetworkEntry,
+    meta: { url: string; method: string; status: number; contentType: string; ts: number },
+  ): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const body = await Promise.race([
+        res.body(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('body_read_timeout')), API_BODY_TIMEOUT_MS);
+        }),
+      ]);
+      const buffer = body ?? Buffer.alloc(0);
+      const truncated = buffer.length > MAX_BODY_BYTES;
+      const bodyText = buffer.subarray(0, MAX_BODY_BYTES).toString('utf8');
+      entry.bodyLen = buffer.length;
+      entry.bodyTruncated = truncated;
+      entry.bodyPreview = previewOf(bodyText);
+      if (settled) return;
+      apiResponses.push({ ...meta, bodyText, bodyBytes: buffer.length, truncated, unreadable: false });
+    } catch {
+      if (settled) return;
+      apiResponses.push({ ...meta, bodyText: '', bodyBytes: 0, truncated: false, unreadable: true });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   const onResponse = (res: {
     url: () => string;
     status: () => number;
+    headers: () => Record<string, string>;
+    body: () => Promise<Buffer | null>;
     request: () => { method: () => string; resourceType: () => string };
   }) => {
     const request = res.request();
@@ -58,13 +117,48 @@ export function attachCollectors(page: Page): PageCollectors {
     // 主文档状态码单独记录，供页面结果使用
     if (resourceType === 'document' && mainStatus === null && status < 400) mainStatus = status;
     if (networkLog.length >= MAX_ENTRIES) return;
-    networkLog.push({
+
+    const method = request.method();
+    const entry: NetworkEntry = {
       url,
-      method: request.method(),
+      method,
       status,
       resourceType,
       durationMs: started ? Date.now() - started : undefined,
-    });
+    };
+    networkLog.push(entry);
+
+    // 只对 XHR/fetch 读体：其它资源无接口语义；204/304 无响应体；非 http(s) 不处理
+    if (!API_RESOURCE_TYPES.has(resourceType)) return;
+    if (!/^https?:/i.test(url)) return;
+    if (status === 204 || status === 304) return;
+
+    const contentType = (res.headers()['content-type'] ?? '').slice(0, 120);
+    entry.contentType = contentType || undefined;
+    pendingBodies.push(
+      readApiBody(res, entry, { url, method, status, contentType, ts: Date.now() }),
+    );
+  };
+
+  /**
+   * 统一结算响应体读取。单条读取自带 2s 上限，这里再加一道整体超时，
+   * 保证页面采集不会因个别挂起请求被拖住。
+   */
+  const settleApiBodies = async (opts?: { timeoutMs?: number }): Promise<void> => {
+    const timeoutMs = Math.max(100, Math.min(opts?.timeoutMs ?? API_BODY_TIMEOUT_MS, 10_000));
+    if (pendingBodies.length > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled(pendingBodies).then(() => undefined),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+    }
+    settled = true;
+    pendingBodies.length = 0;
+    apiResponses.sort((a, b) => a.ts - b.ts);
   };
 
   const onRequestFailed = (req: { url: () => string; failure: () => { errorText: string } | null; resourceType: () => string }) => {
@@ -85,6 +179,8 @@ export function attachCollectors(page: Page): PageCollectors {
   return {
     consoleLog,
     networkLog,
+    apiResponses,
+    settleApiBodies,
     mainStatus: () => mainStatus,
     detach: () => {
       page.off('console', onConsole as never);

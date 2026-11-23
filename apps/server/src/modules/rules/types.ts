@@ -1,4 +1,6 @@
 import type {
+  ApiExpectation,
+  ApiResponseSample,
   ConsoleEntry,
   DomSummary,
   NetworkEntry,
@@ -35,6 +37,10 @@ export interface RuleContext {
   visualDiff?: VisualDiffSummary | null;
   /** 项目视觉配置；缺省按共享默认值判定 */
   visualConfig?: VisualConfig;
+  /** XHR/fetch 响应样本（采集阶段产出）；缺省视为无接口样本 */
+  apiResponses?: ApiResponseSample[];
+  /** 项目配置的接口结构期望；缺省视为空数组（只做通用结构检查） */
+  apiExpectations?: ApiExpectation[];
 }
 
 export interface Rule {

@@ -118,6 +118,8 @@ async function runInspection(inspectionId: string): Promise<void> {
         // SPA 常驻请求会阻塞 networkidle，因此只做有限等待
         await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
         await page.waitForTimeout(config.browser.settleMs);
+        // 结算 XHR/fetch 响应体（≤2s）：超时或不可读只标记样本，不影响页面结果
+        await collectors.settleApiBodies();
 
         const loadMs = Date.now() - startedAt;
         const domSummary = await collectDomSummary(page);
@@ -149,6 +151,8 @@ async function runInspection(inspectionId: string): Promise<void> {
           overlaps,
           visualDiff,
           visualConfig: project.visualConfig,
+          apiResponses: collectors.apiResponses,
+          apiExpectations: project.apiExpectations,
         });
         // 同页已由布局类静态规则报出异常时，视觉结论让位并记录抑制来源
         const suppression = applyVisualSuppression(rawIssues, visualDiff);

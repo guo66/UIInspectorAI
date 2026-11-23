@@ -250,6 +250,87 @@ const CLIPPED = LAYOUT('推广位', `
 <p class="hint">容器 overflow:hidden，页面没有横向滚动条，但横幅右侧被裁切不可见。</p>
 `);
 
+/* ------------- req#1 T4：接口响应结构缺陷页（每页只触发一类判定） ------------- */
+
+// 缺陷 9：接口结构异常导致主内容区为空（A4 期望字段不符 + R1 白屏联动）
+const API_BROKEN = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>订单列表 · 演示业务系统</title>
+<style>
+ body{margin:0;font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif}
+ #app{padding:24px}
+</style></head>
+<body>
+<div id="app"></div>
+<script>
+(async () => {
+  // 正常接口对照：结构正确的 JSON 不应产生接口结构缺陷
+  const bust = '?ts=' + Date.now();
+  fetch('/api/healthy' + bust, { cache: 'no-store' }).then((r) => r.json()).catch(() => {});
+  try {
+    const res = await fetch('/api/orders-v2' + bust, { cache: 'no-store' });
+    const payload = await res.json();
+    // 期望 data.items 为数组；实际 data=null，读取 items 抛错后主内容区保持为空
+    document.getElementById('app').innerHTML = payload.data.items
+      .map((item) => '<div>' + item.id + '</div>')
+      .join('');
+  } catch (err) {
+    console.error('订单列表渲染失败：' + err.name + ': ' + err.message);
+  }
+})();
+</script>
+</body></html>`;
+
+// 缺陷 10：接口返回非法 JSON（A1）
+const API_INVALID = LAYOUT('接口 JSON 异常', `
+<h1>报表加载</h1>
+<p class="hint" id="state">正在加载报表数据…</p>
+<script>
+fetch('/api/invalid-json?ts=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+  document.getElementById('state').textContent = '本月合计：' + d.total;
+}).catch((e) => {
+  document.getElementById('state').textContent = '报表数据加载失败：' + e.name;
+});
+</script>
+`);
+
+// 缺陷 11：接口 200 但响应体为空（A2）
+const API_EMPTY_BODY = LAYOUT('接口空响应', `
+<h1>月度汇总</h1>
+<p class="hint" id="state">正在加载汇总数据…</p>
+<script>
+fetch('/api/empty?ts=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+  document.getElementById('state').textContent = '汇总记录：' + d.total;
+}).catch((e) => {
+  document.getElementById('state').textContent = '汇总数据缺失：' + e.name;
+});
+</script>
+`);
+
+// 缺陷 12：接口 200 返回 HTML 登录页（A3，会话失效）
+const API_HTML_BODY = LAYOUT('会话失效', `
+<h1>客户档案</h1>
+<p class="hint" id="state">正在加载客户数据…</p>
+<script>
+fetch('/api/session-expired?ts=' + Date.now(), { cache: 'no-store' }).then((r) => r.text()).then((text) => {
+  document.getElementById('state').textContent =
+    text.includes('登录') ? '登录状态已失效，请重新登录' : '客户数据已加载';
+});
+</script>
+`);
+
+// 缺陷 13：响应体超过读取上限（截断后不参与 JSON 解析与字段断言，用于验证不误报）
+const API_LARGE = LAYOUT('大响应接口', `
+<h1>导出任务</h1>
+<p class="hint" id="state">正在加载导出清单…</p>
+<script>
+fetch('/api/large-json?ts=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+  document.getElementById('state').textContent = '导出条目：' + d.big.length;
+}).catch((e) => {
+  document.getElementById('state').textContent = '导出清单加载失败：' + e.name;
+});
+</script>
+`);
+
 /* -------------------------------- 服务端 -------------------------------- */
 
 let slowHits = 0;
@@ -265,21 +346,24 @@ function parseCookies(req) {
 }
 
 function json(res, status, body) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  // no-store：靶站响应不缓存，避免 404/500 被浏览器启发式缓存后污染后续轮次
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
 }
 
 function html(res, body, status = 200) {
-  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' });
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(body);
 }
 
-const PROTECTED = new Set(['/dashboard', '/orders', '/reports', '/settings', '/overlap', '/empty', '/clipped', '/slow', '/layout']);
+const PROTECTED = new Set([
+  '/dashboard', '/orders', '/reports', '/settings', '/overlap', '/empty', '/clipped', '/slow', '/layout',
+  '/api-broken', '/api-invalid', '/api-empty-body', '/api-html-body', '/api-large',
+]);
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const pathname = url.pathname;
-
   // ---- 接口 ----
   if (pathname === '/api/login' && req.method === 'POST') {
     let body = '';
@@ -302,6 +386,28 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/500') return json(res, 500, { error: 'internal error (injected)' });
   if (pathname === '/api/report') return json(res, 200, { total: 128400 });
   if (pathname === '/api/orders') return json(res, 200, { total: 18 });
+
+  // ---- req#1 T4：接口响应结构靶数据 ----
+  if (pathname === '/api/orders-v2') return json(res, 200, { data: null });
+  if (pathname === '/api/healthy') return json(res, 200, { data: { items: [], total: 0 } });
+  if (pathname === '/api/invalid-json') {
+    // 声明为 JSON 但内容不可解析（A1）
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end('{"data": [1, 2,,]}');
+  }
+  if (pathname === '/api/empty') {
+    // 200 且响应体为空（A2）
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end();
+  }
+  if (pathname === '/api/session-expired') {
+    // 200 返回 HTML 登录页（A3，典型会话失效）
+    return html(res, LOGIN_PAGE);
+  }
+  if (pathname === '/api/large-json') {
+    // 超过 256KB 读取上限的合法 JSON（A1/A4 不应判定）
+    return json(res, 200, { big: 'x'.repeat(300 * 1024), total: 1 });
+  }
 
   // 视觉比对靶页变体切换（供冒烟脚本使用，不要求登录态）
   if (pathname === '/api/mock/layout') {
@@ -345,6 +451,11 @@ const server = http.createServer((req, res) => {
   if (pathname === '/clipped') return html(res, CLIPPED);
   if (pathname === '/empty') return html(res, EMPTY);
   if (pathname === '/layout') return html(res, LAYOUT_PAGE());
+  if (pathname === '/api-broken') return html(res, API_BROKEN);
+  if (pathname === '/api-invalid') return html(res, API_INVALID);
+  if (pathname === '/api-empty-body') return html(res, API_EMPTY_BODY);
+  if (pathname === '/api-html-body') return html(res, API_HTML_BODY);
+  if (pathname === '/api-large') return html(res, API_LARGE);
 
   // 缺陷 7：页面超时（25s 后才响应，明显超过默认 15s 导航超时，保证确定性失败）
   if (pathname === '/slow') {
@@ -371,4 +482,5 @@ server.listen(PORT, HOST, () => {
   console.log(`[mock-site] 演示业务系统已启动：http://${HOST}:${PORT}`);
   console.log('[mock-site] 账号 demo / demo123；页面：/dashboard /orders /reports /settings /overlap /empty /slow /layout');
   console.log('[mock-site] 视觉比对变体：GET/POST /api/mock/layout {variant:1|2}');
+  console.log('[mock-site] 接口结构缺陷页：/api-broken /api-invalid /api-empty-body /api-html-body /api-large');
 });

@@ -28,6 +28,8 @@
 | 令牌对比度实测（req#2） | `scripts/check-contrast.mjs` | `node scripts/check-contrast.mjs [--css <styles.css>]` | 无需服务；从 `apps/web/src/styles.css` 的 `:root` 解析令牌并按 WCAG 2.1 计算；正文/辅助文字阈值 4.5:1、控件边界 3:1，未达标退出码为 1 |
 
 | 壳层与控件规则校验（req#2） | `scripts/check-ui-rules.mjs` | `node scripts/check-ui-rules.mjs --base-url http://<前端> --inspection-id <巡检ID>` | 前端与后端已启动；`--base-url`/`UI_BASE` 与 `--inspection-id`/`UI_INSPECTION_ID` 必填。断言：七条路由的面包屑不重复当前页标题且详情页保留上级；概览 1440/768/390 档 KPI 卡内迷你趋势柱与装饰图标数量为 0、无页面级横向滚动、零 console error；实体按钮与输入 40px（390 档 44px）。任一项不达标退出码为 1 |
+| 接口响应结构规则单测（req#1 T4） | `apps/server/test/apiStructure.test.ts` | `npm run test`（按文件名 `vitest run test/apiStructure.test.ts`） | 无需服务；覆盖 A1~A4 判定矩阵、截断/不可读跳过、期望字段路径（数组下标与 `length`）、同 URL 合并与单页 3 条上限、白屏联动、证据 ≤4KB、非 2xx 不归 R11 |
+| 接口响应结构冒烟（req#1 T4） | `scripts/smoke-api-structure.mjs` | `SMOKE_BASE=http://<后端> MOCK_BASE=http://<靶站> node scripts/smoke-api-structure.mjs` | 后端与靶站已启动，`SMOKE_BASE`/`MOCK_BASE` 均必填。靶站需以 `MOCK_PORT` 启动（默认 18003，端口占用即退出）并提供 `/api-broken`、`/api-invalid`、`/api-empty-body`、`/api-html-body`、`/api-large` 缺陷页；断言 A1~A4 命中且 high、白屏联动 `blankLinked`、正常页/正常接口零误报、R8/R7 不回归、截断不误报、3 轮签名一致；脚本自建项目并在结束时删除。不得写死端口 |
 新增、修改、执行测试前先读本索引及 [用例说明模板](TEST_CASE.md)。必要的可复用脚本存入 scripts；新增或调整脚本同步用途、命令、环境、前置条件与覆盖风险。缺陷修复补对应回归验证，测试规模与变更风险匹配。
 
 本索引随源码纳入 Git，维护可复用用例的执行方法。实际执行的提交 ID、环境、命令、结果和证据记录到项目主目录 reports/tests/，并在报告索引及任务记录交付；分别标记通过、失败、受阻、未验证。项目主目录使用引擎注入的绝对路径。
