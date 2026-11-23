@@ -302,3 +302,17 @@ reports/tests/req-2-ui-redesign/
 | 与 req#1 文件冲突 | 中 | 按 §12 裁定，T7 阻塞到 T2/T3 合并 |
 
 回退：令牌集中在 `styles.css`；壳层改动在 `AppLayout.vue`；每页改动在各自 `.vue` 文件。任一步可用单一提交回退，不涉及数据迁移或接口回退。已知限制：不支持暗色主题与移动端 App；390 档为响应式最小可用，不做完整移动交互设计；导出格式仍为 JSON。
+
+## 15 T2/T3 重建前置与承接约定
+
+背景：T1（#8）于 2026-11-23 11:40:30 被置为 done，但验收节点缺少 meta/result/comment 细项，验收记录不完整（req#2 范围第 12 条）。处置：`#8` 保持 done 不再变更，验收载体由「T1 验收补记与关闭（承接 #8）」新任务承接；`#9`/`#10` 于 11:48 撤回；T2/T3 待用户确认样例后重建，前置指向承接任务。
+
+重建时必须先处理的已知问题（来源于 T2 提前开工的实测，非推测）：
+
+1. **Playwright 路由拦截过宽会打挂开发态页面**：`context.route('**/api/projects*')` 同时匹配 Vite 提供的模块 URL `/src/api/projects.ts`，拦截后返回伪造响应 → MIME 报错、页面白屏。拦截模式必须锚定到接口路径，如 `/\/api\/projects(\?|$)/`；`scripts/capture-ui.mjs` 与 `scripts/check-ui-rules.mjs` 需同步修改。新增页面拦截时，同样复核既有 `**/api/stats/overview*`、`**/api/inspections?*` 是否误伤静态模块 URL。
+2. **工具条右对齐断言口径**：与工具条内容边界比较（含 `padding-right: 24px`），不要直接与卡片外边界比较，否则会把内边距算成错位。
+3. **390 档容器内滚动状态读取**：读 `.el-table .el-scrollbar__wrap` 的 `scrollWidth > clientWidth`；读 `.el-table__body-wrapper` 恒为 false，会误判"无容器滚动"。
+
+驻停产物与恢复方式（不进 Git，仅本地备份）：`git stash list` 中的具名项 `stash@{0}`（三页 + `styles.css` + `capture-ui` + `check-ui-rules` 合并版）与 `stash@{1..3}`（分文件版）；另存 `reports/tests/req-2-ui-redesign/t2-parked/`，含 `t2-parked.patch`（1835 行）、`new-files/`（`utils/time.ts`、`composables/useCompactColumns.ts`，未跟踪文件不在 stash 内）与 `NOTES.md`。重建时用 `git stash apply stash@{0}`（保留 stash 作备份，不 pop），再从 `new-files/` 补回未跟踪文件。
+
+约束继承：T1 已认定提交（`2b96e2f` 及清单内提交）不得 amend/rebase/reset/强推；重建改动必须新增提交；T2/T3 开工以用户对四项修订后样例的确认结论为前提（req#2 验收第 1 条），未确认不得开工。
