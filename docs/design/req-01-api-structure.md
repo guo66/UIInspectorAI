@@ -25,7 +25,7 @@
 | 大小上限 | 256KB；超过则 `truncated=true`，只保留前 256KB，不参与 JSON 解析与字段断言 |
 | 保留内容 | 内存中保留完整 body 供规则消费；落库只保留 ≤512 字符预览（经 `redact` 脱敏） |
 | 排除 | `document`/`script`/`image`/`font`/`stylesheet` 等资源；`status=204/304`；`requestfailed`（由 R8 负责） |
-| 跨域 | 浏览器不可读体时 `bodyUnreadable=true`，跳过该条结构检查（不报缺陷） |
+| 跨域 | **无 origin 判据**：读体成功即 `unreadable=false`，只有读体抛错/超时置 `unreadable=true` 并跳过该条。跨域 `mode:'no-cors'` 的 opaque 响应读到**空 Buffer**、`content-type` 为**空字符串**，若被 `urlContains` 期望命中会误判 A2（并连带 A4）；未配置期望时因 content-type 为空不触发。触发条件与实际行为见 §9-5 |
 | 协议 | 只处理 http/https |
 
 `NetworkEntry` 追加可选字段（向后兼容，旧数据缺省）：
@@ -136,6 +136,7 @@ interface ApiResponseSample {
 | 情况 | 处理 |
 | --- | --- |
 | 响应体读取超时或抛错 | `unreadable=true`，跳过该条，不报缺陷 |
+| 跨域 `no-cors` opaque 且被 `urlContains` 期望命中 | 读体返回**空 Buffer**、`content-type` 为**空字符串** → `unreadable=false`、`bodyBytes=0`，误判 A2（并连带 A4 字段缺失）。属已知限制（§9-5），修复前该组合不得计入“跨域不误报”的通过范围 |
 | 响应体超过 256KB | `truncated=true`，跳过 A1/A4，A2/A3 依据字节数与 content-type 判定 |
 | 期望配置引用了不存在的 URL | 无命中即无缺陷；配置校验不做运行期可达性检查 |
 | 页面跳转导致请求中断 | 该请求由 `requestfailed` 处理，不进入 R11 |
@@ -171,5 +172,5 @@ interface ApiResponseSample {
 2. 不校验响应头约定（除 content-type 判定 HTML/JSON）。
 3. 不推断接口契约，字段期望需人工配置。
 4. 单页网络记录上限 200 条（沿用现有上限），超出后不再读体，尾部接口可能漏检且当前**无专门标记**（设计早期写作 `network_truncated`，实现未落该字段）；排查时只能看 `network_log` 条数与 `bodyLen` 缺失情况。是否补标记归 T8 与后续加固评估。
-5. 跨域不可读的实际行为（2026-11-23 审查方实测，纠正早期写法）：Playwright 的 `response.body()` 对同源 200 空体与跨域 `mode:'no-cors'` 的 opaque 响应都返回**空 Buffer 而非 `null`**，opaque 响应的 `content-type` 为**空字符串**。因此"读体抛错/超时 → `unreadable`"只覆盖部分路径，**默认不存在的跨域判据**（未比较响应 origin 与页面 origin）。后果：当某条期望以 `urlContains` 命中一个跨域 opaque 接口时，会以 `bodyBytes=0`、`contentType=''` 命中 A2（并在 A4 同时报字段缺失），与验收第 5 条"跨域不可读响应不产生误报"不符；未配置期望时因 content-type 为空不触发。修法二选一：采集层读体前比较响应 origin 与页面 origin，跨域直接置 `unreadable`（贴合 §1/§2）；或规则层把 `bodyBytes===0 && contentType===''` 视为不可读跳过。该缺陷在审查补充中定位，处置见任务节点。
+5. 跨域不可读的实际行为（2026-11-23 审查方实测，纠正早期写法）：Playwright 的 `response.body()` 对同源 200 空体与跨域 `mode:'no-cors'` 的 opaque 响应都返回**空 Buffer 而非 `null`**，opaque 响应的 `content-type` 为**空字符串**。因此"读体抛错/超时 → `unreadable`"只覆盖部分路径，**默认不存在的跨域判据**（未比较响应 origin 与页面 origin）。后果：当某条期望以 `urlContains` 命中一个跨域 opaque 接口时，会以 `bodyBytes=0`、`contentType=''` 命中 A2（并在 A4 同时报字段缺失），与验收第 5 条"跨域不可读响应不产生误报"不符；未配置期望时因 content-type 为空不触发。修法二选一：采集层读体前比较响应 origin 与页面 origin，跨域直接置 `unreadable`（贴合 §1/§2）；或规则层把 `bodyBytes===0 && contentType===''` 视为不可读跳过。该缺陷已登记为本轮已知限制：验收记录 `reports/tests/req-1-t4-api-structure/ACCEPTANCE.md` 二-5 与五之一限定其通过范围，`docs/acceptance.md` 交付时同步登记。代码修复不在本需求 T5~T8 范围内（T8 约束只改 `scripts/` 与 `docs/`，不动 `apps/server`、`packages/shared`），须由项目负责人授权后另建修复需求；最小锁定夹具随该修复任务交付（纯函数级，不改动现有实现）：sample `{status:200, url:'https://third-party.example/api/orders', method:'GET', bytes:0, ct:'', unreadable:false}` + expectation `{urlContains:'/api/orders'}` → 期望 `violations=[A2,A4]`、`mismatches` 全为 `missing`。
 6. `evidence.expected` 仅在 A4 命中时置真；期望 URL 只命中 A3/A2 时不体现“命中期望”，排查时需对照 `api_expectations` 配置自查。
