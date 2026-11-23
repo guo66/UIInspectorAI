@@ -164,6 +164,7 @@ interface VisualConfig {
 3. 所有 `selector` 与 `routePath` 经危险动作正则检查（`DANGEROUS_STEP_PATTERN`），命中即 400。执行时再次校验选择器对应元素的可见文本、`aria-label`、`title`、`value`。
 4. 期望字段 `path` 仅允许 `a.b.c` 形式（字母/数字/下划线，数字段表示数组下标），长度 ≤120，单条期望字段 ≤20。
 5. 未启用提交的项目不得出现 `submit` 步骤。
+6. 路由与交互配置的一致性语义（T2 审查 P1 裁定）：校验以**本次请求生效后的** routes 为准；仅提交 routes 而不提交配置时，存量配置原样保留（服务端不回写、不静默裁剪），此时配置可能引用已删除页面。运行期按当前 routes 匹配，未命中的步骤跳过并记 `route_unmatched`（不点击、不报缺陷）；前端在删除路由时应先裁剪引用该页面的步骤再提交，避免随后的配置回写被 400 拒绝。
 
 ## 6 接口契约
 
@@ -188,6 +189,8 @@ interface VisualConfig {
 3. 删除项目级联删除基线及 `storage/visual-baselines/{projectId}` 目录（由删除路由显式清理，DB 外键兜底）。
 4. `ProjectDto` 不含任何密码与完整拦截响应体；配置中的选择器与 URL 子串正常返回。
 5. 异常 `evidence` 单条 ≤4KB：不存完整响应体，只存 URL、状态码、命中字段、≤512 字符预览。
+6. 基线人工覆盖必须校验截图来源（T2 审查 P3）：`pageResultId` 对应页面的 URL 与 `resolveRouteUrl(baseUrl, routePath)` 同源且路径一致，否则返回 400 `BASELINE_SOURCE_INVALID`；由 T3 在基线生命周期内落实并单测。
+7. 基线图片 URL 必须可失效（T2 审查 P2）：`imageUrl` 附 `?v=<updatedAt>`（或基线图响应改 `no-cache`），避免覆盖后命中 3600s 缓存；由 T7 在基线管理界面落实，截图路由（不可变内容）保持现状。
 
 ## 7 异常处理与降级
 
@@ -200,6 +203,9 @@ interface VisualConfig {
 | 交互步骤选择器不存在/不可见/禁用/被浮层拦截 | 记录 `skipped` 与原因，不报缺陷；不执行点击 |
 | 步骤导致路由变化 | 停止该页面后续步骤，记录 `previous_step_navigated` |
 | 项目未启用提交但配置了 submit 步骤 | 写入阶段 400；历史数据在运行期拒绝并记录 `submit_disabled` |
+| 存量配置引用已删除页面 | 运行期跳过该页全部步骤并记 `route_unmatched`，不点击、不报缺陷；配置原样回写时按 §5-6 返回 400（details 指向 `interactionConfig.steps[i].routePath`），由前端先裁剪后提交 |
+| 人工覆盖基线与目标页面不符 | 400 `BASELINE_SOURCE_INVALID`（T3 起生效）：同源且路径不一致即拒绝，避免用 A 页截图污染 B 页基线 |
+| 基线覆盖后界面仍显示旧图 | `imageUrl` 带 `?v=<updatedAt>` 或基线图改 `no-cache`（T7 落实）；截图路由保持 3600s 缓存 |
 | AI 诊断失败 | 沿用现状：只影响 `ai_status`，新增异常照常展示 |
 | 增强环节整体抛错 | runner 捕获后记录日志并跳过该环节，页面结果仍按既有流程落库 |
 
