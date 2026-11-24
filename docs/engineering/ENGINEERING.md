@@ -214,7 +214,7 @@ req#3 承接方案：[UI 承接设计](../design/req-03-ui-continuation.md)。�
 
 - 启动：`F:\AI\UIInspectorAI\reports\ops\start-backend-18001.ps1`
   `powershell -NoProfile -ExecutionPolicy Bypass -File "F:\AI\UIInspectorAI\reports\ops\start-backend-18001.ps1"`
-- 停止：`F:\AI\UIInspectorAI\reports\ops\stop-backend-18001.ps1`（四道安全门：G1 打印监听子与其父的 `CommandLine`；G2 命令行必须为本仓 `apps/server/src/index.ts` 且路径含 `UIInspectorAI`，否则 `REFUSE` 并 `exit 1`；G3 父进程除监听子外仍有存活子进程则 `REFUSE`；G4 同端口 `GET /api/health` 必须 `ok:true` 才继续；通过后先子后父 `Stop-Process`，最后打印 `FREED`）
+- 停止：`F:\AI\UIInspectorAI\reports\ops\stop-backend-18001.ps1`（四道安全门：G1 打印监听子与其父的 `CommandLine`；G2 命令行必须为本仓 `apps/server/src/index.ts` 且路径含 `UIInspectorAI`，否则 `REFUSE` 并 `exit 1`；G3 父进程除监听子外仍有存活子进程则 `REFUSE`；G4 同端口 `GET /api/health` 必须返回 `ok:true` 且 `db:true` 才继续（服务活着不等于读的是我们的库）；通过后先子后父 `Stop-Process`，最后打印 `FREED`）
   - 说明：`DATA_DIR`/`PORT` 以环境变量注入，**不出现在 `CommandLine` 中**，因此身份判定用“命令行入口文件 + 仓库路径 + health 探针”三要素，而非匹配环境变量字符串。
   - 2026-11-24 门禁实测：伪实例（另一端口上的非本仓进程）→ 打印双方 `CommandLine`、输出 `REFUSE: not the shared instance`、`exit 1`、进程未被终止；正常实例 → health 探针通过、`child/parent` 打印、`FREED`。
 - 脚本内容要点：`PORT=18001`、`HOST=127.0.0.1`、`DATA_DIR=./data`、`STORAGE_DIR=./storage`、`AI_ENABLED=true`、`AI_PROVIDER=deepseek`；`CONFIG_SECRET` 与 `AI_API_KEY` 来自仓根 `.env`（脚本不写死凭据）；工作目录固定仓库根；stdout 追加 `logs-18001-restart.log`、stderr 写 `logs-18001-restart.err.log`。

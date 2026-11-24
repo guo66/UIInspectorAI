@@ -36,6 +36,21 @@
 | 壳层与控件规则校验（req#2 T1，req#3 R1/R2/R3 收紧） | `scripts/check-ui-rules.mjs` | `node scripts/check-ui-rules.mjs --base-url http://<前端> --inspection-id <巡检ID>` | 前端与后端已启动；`--base-url`/`UI_BASE` 与 `--inspection-id`/`UI_INSPECTION_ID` 必填。断言：①七条路由面包屑不重复当前页标题（用 h1 或过渡期 `.page-title` 判定，已验证七路由）且详情页保留上级；②七个视图（概览、项目管理、巡检任务、异常列表、巡检结果、巡检报告、报告列表）均存在**唯一 h1**（28px、字重 ≥600，不用 `.page-title` 兜底）；`/reports` 期望标题为「报告列表」、`/reports/:id` 为「巡检报告」；③概览 1440/768/390 档 KPI 卡内 `.kpi-icon`/`.kpi-spark`/`.spark-bar` 数量为 0；④390 档 KPI 卡间距 16px；⑤环形图严重度色点取自 `--uiai-chart-*` 且与 `--uiai-danger`/`--uiai-warning` 解耦；⑥三档无页面级横向滚动、零 console error；⑦列表页表格规范（表头 44px/13px、行 48px、工具条在卡片首行且操作右对齐到内容边界）；⑧列表页响应式（768 隐藏次要列；390 表格仅容器内滚动或完整适配、行操作列右固定）；⑨三态（空态两型 + 清除筛选、骨架行、错误重试）；⑩弹窗两段与抽屉三段结构及宽度（720px，390 为 390px），异常列表行点击可开抽屉、按钮入口仅 1 次详情请求；⑨详情·报告组结构（摘要条单卡 4 格、报告页 8:4 栅格、分节标题 16px + 计数 13px、报告列表 8 列含生成时间）；⑩增强配置与证据展示（req#1 T7）：项目弹窗含「巡检增强」段与三块标题（交互巡检／接口结构期望／视觉比对）、提交与视觉开关、编辑态视觉基线表与「用所选巡检截图覆盖」入口；异常类型筛选覆盖 12 类；巡检详情有「交互」列且展开显示 `.log-item` 步骤条目；三处交互断言零 console error。⑪实体按钮与输入 40px（390 档 44px）；⑫标签口径：`/inspections`、`/issues`、`/reports/<巡检ID>` 三页每个可见标签的底色、文字、边框必须等于对应语义令牌（严重度与状态一律「浅底深字」，禁用 `effect="dark"` 实底反白；req#3 第 8 条）；⑬`/reports` 已纳入 LIST_PAGES，与 projects/inspections/issues 同享表头 44/行 48/工具条对齐、768 隐藏次要列、390 容器内滚动与零 console error 断言；⑭侧栏导航项名与页面 h1 一致（`/reports` 两处均为「报告列表」，侧栏不得再出现「巡检报告」）。任一项不达标退出码为 1 |
 | 接口响应结构规则单测（req#1 T4） | `apps/server/test/apiStructure.test.ts` | `npm run test`（按文件名 `vitest run test/apiStructure.test.ts`） | 无需服务；覆盖 A1~A4 判定矩阵、截断/不可读跳过、期望字段路径（数组下标与 `length`）、同 URL 合并与单页 3 条上限、白屏联动、证据 ≤4KB、非 2xx 不归 R11 |
 | 接口响应结构冒烟（req#1 T4） | `scripts/smoke-api-structure.mjs` | `SMOKE_BASE=http://<后端> MOCK_BASE=http://<靶站> node scripts/smoke-api-structure.mjs` | 后端与靶站已启动，`SMOKE_BASE`/`MOCK_BASE` 均必填。靶站需以 `MOCK_PORT` 启动（默认 18003，端口占用即退出）并提供 `/api-broken`、`/api-invalid`、`/api-empty-body`、`/api-html-body`、`/api-large` 缺陷页；断言 A1~A4 命中且 high、白屏联动 `blankLinked`、正常页/正常接口零误报、R8/R7 不回归、截断不误报、3 轮签名一致；脚本自建项目并在结束时删除。不得写死端口 |
+## 退出码语义（`smoke-req1` 聚合与其四套件）
+
+聚合与各套件共用一套退出码，判读时按表对号，不得自行解释：
+
+| 退出码 | 含义 | 典型场景 |
+| --- | --- | --- |
+| `0` | 聚合通过 | 所有有效轮全部通过、达到签名可比轮数（`≥3`）且签名一致 |
+| `1` | 聚合未通过 | 存在真实失败；或有效轮不足 / 存在无效轮；或签名不一致 |
+| `2` | 用法或环境错误 | 缺少 `SMOKE_BASE`/`MOCK_BASE`、参数非法、前置依赖缺失 |
+| `3` | 单套件无效轮 | 该套件本轮 0 页或环境塌陷，聚合归入 `invalidRounds`、不计入有效轮分母 |
+
+- **`--rounds 1`（或 `2`）在正常轮上仍可能以退出码 1 结束**：有效轮未达签名可比轮数（`<3`）时 `signatureComparable=false`，聚合按“未通过”退出。**不得据此判定套件或修复失败**；单轮快验的判据是 `fail=0` 且退出码不为 `127/9`（崩溃）。
+- 退出码 `127`/`9` 不是本表语义：它表示聚合在退出阶段崩溃（Windows 下 `process.exit()` 与 stdout 刷新竞争 libuv 句柄），出现即按缺陷处理；`smoke-req1.mjs` 末尾已改用 `process.exitCode` 避免此问题。
+- `[env-blocked]` + 退出码 `3` 目前覆盖 `smoke-visual`/`smoke-click`/`smoke-api-structure`；`smoke-submit`、`smoke-stage1~5`、`stability-3x` 未接入，其 0 页轮仍计真失败（见上表“证据降级与无效轮通道覆盖”行）。
+
 新增、修改、执行测试前先读本索引及 [用例说明模板](TEST_CASE.md)。必要的可复用脚本存入 scripts；新增或调整脚本同步用途、命令、环境、前置条件与覆盖风险。缺陷修复补对应回归验证，测试规模与变更风险匹配。
 
 本索引随源码纳入 Git，维护可复用用例的执行方法。实际执行的提交 ID、环境、命令、结果和证据记录到项目主目录 reports/tests/，并在报告索引及任务记录交付；分别标记通过、失败、受阻、未验证。项目主目录使用引擎注入的绝对路径。
