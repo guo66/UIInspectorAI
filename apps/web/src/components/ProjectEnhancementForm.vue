@@ -22,66 +22,57 @@
     />
     <el-form-item label="交互步骤">
       <div class="enh-block">
-        <el-table :data="interaction.steps" size="small" class="enh-table">
-          <el-table-column label="页面" min-width="170">
-            <template #default="{ row }">
-              <el-select v-model="row.routePath" placeholder="选择页面" class="enh-cell">
+        <div v-for="(step, index) in interaction.steps" :key="index" class="enh-card enh-step" data-testid="interaction-step">
+          <div class="enh-card__head">
+            <span class="enh-card__title">步骤 {{ index + 1 }}</span>
+            <el-button link type="danger" @click="removeStep(index)">删除</el-button>
+          </div>
+          <div class="enh-grid">
+            <label class="enh-field">
+              <span class="enh-field__label">页面</span>
+              <el-select v-model="step.routePath" placeholder="选择页面">
                 <el-option v-for="route in routes" :key="route.path" :label="routeLabel(route)" :value="route.path" />
               </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="类型" width="118">
-            <template #default="{ row }">
-              <el-select v-model="row.type" class="enh-cell">
+            </label>
+            <label class="enh-field">
+              <span class="enh-field__label">类型</span>
+              <el-select v-model="step.type">
                 <el-option label="点击" value="click" />
                 <el-option label="表单提交" value="submit" :disabled="!interaction.submitEnabled" />
               </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="选择器" min-width="180">
-            <template #default="{ row }">
-              <el-input v-model="row.selector" placeholder="#submit 或 .btn-pay" class="enh-cell" />
-            </template>
-          </el-table-column>
-          <el-table-column label="期望信号" width="132">
-            <template #default="{ row }">
-              <el-select v-model="row.expect" class="enh-cell" :disabled="row.type === 'submit'">
+            </label>
+            <label class="enh-field">
+              <span class="enh-field__label">选择器</span>
+              <el-input v-model="step.selector" placeholder="#submit 或 .btn-pay" />
+            </label>
+            <label class="enh-field">
+              <span class="enh-field__label">期望信号</span>
+              <el-select v-model="step.expect" :disabled="step.type === 'submit'">
                 <el-option v-for="signal in EXPECT_OPTIONS" :key="signal.value" :label="signal.label" :value="signal.value" />
               </el-select>
-            </template>
-          </el-table-column>
-          <el-table-column label="超时(ms)" width="136">
-            <template #default="{ row }">
+            </label>
+            <label class="enh-field">
+              <span class="enh-field__label">超时(ms)</span>
               <el-input-number
-                v-model="row.timeoutMs"
+                v-model="step.timeoutMs"
                 :min="TIMEOUT_MIN"
                 :max="TIMEOUT_MAX"
                 :step="500"
                 controls-position="right"
-                class="enh-cell"
               />
-            </template>
-          </el-table-column>
-          <el-table-column label="步骤名" min-width="130">
-            <template #default="{ row }">
-              <el-input v-model="row.label" placeholder="报告展示用" maxlength="60" class="enh-cell" />
-            </template>
-          </el-table-column>
-          <el-table-column label="" width="64" align="right">
-            <template #default="{ $index }">
-              <el-button link type="danger" @click="removeStep($index)">删除</el-button>
-            </template>
-          </el-table-column>
-          <template #empty>
-            <div class="table-state table-state--compact">
-              <EmptyState
-                dense
-                title="未配置交互步骤"
-                description="添加步骤后，巡检会在对应页面执行点击或提交并记录信号。"
-              />
-            </div>
-          </template>
-        </el-table>
+            </label>
+            <label class="enh-field">
+              <span class="enh-field__label">步骤名（可选）</span>
+              <el-input v-model="step.label" placeholder="报告展示用" maxlength="60" />
+            </label>
+          </div>
+        </div>
+        <EmptyState
+          v-if="interaction.steps.length === 0"
+          dense
+          title="未配置交互步骤"
+          description="添加步骤后，巡检会在对应页面执行点击或提交并记录信号。"
+        />
         <div class="enh-actions">
           <el-button @click="addStep">+ 添加步骤</el-button>
           <span class="form-hint form-hint--inline">
@@ -272,14 +263,6 @@ function removeField(expectation: ApiExpectation, index: number) {
   width: 100%;
 }
 
-.enh-table :deep(.cell) {
-  padding: 0 var(--uiai-space-2);
-}
-
-.enh-cell {
-  width: 100%;
-}
-
 .enh-actions {
   display: flex;
   align-items: center;
@@ -345,10 +328,6 @@ function removeField(expectation: ApiExpectation, index: number) {
 .enh-field-row__type {
   width: 130px;
   flex: none;
-}
-
-.table-state--compact {
-  padding: var(--uiai-space-4) 0;
 }
 
 @media (max-width: 767px) {
