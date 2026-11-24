@@ -12,6 +12,7 @@
 //      防止 effect="dark" 的实底反白回潮（req#3 第 8 条）；
 //   ⑨ 详情·报告组结构：摘要条为单卡片 4 格、报告页 8+4 栅格、分节标题 16px 带计数说明；
 //   ⑩ 增强配置与证据展示：项目弹窗增强三块与视觉基线表、异常类型筛选 12 项、巡检详情交互日志展开面板；
+//   ⑪ 侧栏导航项名与页面标题一致：/reports 导航与本页 h1 均为「报告列表」，侧栏不得再出现「巡检报告」；
 //   ⑧ 控件高度：实体按钮/输入/选择器 ≥40px，390 档 ≥44px。
 // 退出码：0 全部通过；1 参数缺失或存在不通过项。
 import { chromium } from 'playwright';
@@ -52,6 +53,9 @@ const LIST_PAGES = [
   { path: '/projects', name: '项目管理' },
   { path: '/inspections', name: '巡检任务' },
   { path: '/issues', name: '异常列表' },
+  // /reports 此前只有 1440 的 ⑨ 组结构断言，没有 ③/④ 的具名数值断言；
+  // 加入后其 768 隐藏次要列、390 容器内滚动与零 console error 才被真正覆盖（R4 裁定第 4 条）
+  { path: '/reports', name: '报告列表' },
 ];
 
 /** 接口路径锚定正则：不可用通配前缀，否则 Vite 的 /src/api/x.ts 模块会被拦成 JSON（设计 §15） */
@@ -887,6 +891,40 @@ console.log('\n[check-ui-rules] ⑩ 增强配置与证据展示（req#1 T7）');
   check(expand.expandCount > 0, `/inspections/:id 页面结果表有展开列（实测 ${expand.expandCount} 个展开按钮）`);
   check(expand.interactionColumn, '/inspections/:id 存在「交互」列');
   check(expand.logPanel, `/inspections/:id 展开后显示交互日志面板（样本：${expand.logText || '空'}）`);
+}
+
+console.log('\n[check-ui-rules] ⑪ 侧栏导航项名与页面标题一致');
+{
+  let navFacts;
+  await withPage(1440, 900, async (page) => {
+    await goto(page, '/reports');
+    navFacts = await page.evaluate(() => {
+      const active = document.querySelector('.sidebar .nav-item.active');
+      const h1 = document.querySelector('h1');
+      const menuLabels = [...document.querySelectorAll('.sidebar .nav-item')].map((el) => el.textContent?.trim() ?? '');
+      return {
+        activeLabel: active ? active.textContent?.trim() ?? '' : '',
+        h1: h1 ? h1.textContent?.trim() ?? '' : '',
+        menuLabels,
+      };
+    });
+  });
+  check(
+    navFacts.activeLabel === '报告列表',
+    `/reports 侧栏项名为「报告列表」（实测「${navFacts.activeLabel}」）`,
+  );
+  check(
+    navFacts.h1 === '报告列表',
+    `/reports 页面标题为「报告列表」（实测「${navFacts.h1}」）`,
+  );
+  check(
+    navFacts.activeLabel === navFacts.h1,
+    `/reports 导航项与本页 h1 一致（导航「${navFacts.activeLabel}」/ h1「${navFacts.h1}」）`,
+  );
+  check(
+    !navFacts.menuLabels.includes('巡检报告'),
+    `侧栏不再出现「巡检报告」项（实测 ${navFacts.menuLabels.join(' / ')}）`,
+  );
 }
 
 await browser.close();

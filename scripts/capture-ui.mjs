@@ -119,9 +119,61 @@ const API = {
   stats: /\/api\/stats\/overview(\?|$)/,
   projects: /\/api\/projects(\?|$)/,
   inspections: /\/api\/inspections(\?|$)/,
+  // 详情与报告是 /api/inspections/<id> 与 /api/inspections/<id>/report 两条独立端点，
+  // 均须锚定 id 后缀（`(\?|$)`），不能写成 /api/inspections* 宽匹配，否则会误伤 /src/api/*.ts（设计 §15）
+  inspectionDetail: /\/api\/inspections\/[0-9a-f][0-9a-f-]{7,}(\?|$)/,
+  inspectionReport: /\/api\/inspections\/[0-9a-f][0-9a-f-]{7,}\/report(\?|$)/,
   issues: /\/api\/issues(\?|$)/,
   health: /\/api\/health(\?|$)/,
 };
+
+/** 详情页三态用样例：巡检成功但页面结果为空（空态）/ 正常（加载回填） */
+const SAMPLE_INSPECTION = {
+  id: '11111111-1111-4111-8111-111111111111',
+  projectId: 'p-capture-1',
+  projectName: '演示项目',
+  status: 'success',
+  startedAt: '2026-01-01T00:00:00.000Z',
+  finishedAt: '2026-01-01T00:00:12.000Z',
+  totalPages: 1,
+  passedPages: 1,
+  failedPages: 0,
+  issueCount: 0,
+  highCount: 0,
+  error: null,
+  aiEnabled: false,
+};
+const SAMPLE_PAGE = {
+  id: '22222222-2222-4222-8222-222222222222',
+  inspectionId: SAMPLE_INSPECTION.id,
+  url: 'http://127.0.0.1:1/',
+  routeName: '首页',
+  status: 'success',
+  httpStatus: 200,
+  loadMs: 120,
+  screenshotUrl: null,
+  hasSnapshot: false,
+  issueCount: 0,
+  error: null,
+  visualDiff: null,
+  interactionLog: [],
+};
+const detailEmptyBody = okBody({ inspection: SAMPLE_INSPECTION, pages: [] });
+const detailFullBody = okBody({ inspection: SAMPLE_INSPECTION, pages: [SAMPLE_PAGE] });
+const reportEmptyBody = okBody({
+  inspection: SAMPLE_INSPECTION,
+  pages: [SAMPLE_PAGE],
+  issues: [],
+  summary: {
+    totalIssues: 0,
+    bySeverity: [],
+    byType: [],
+    byPage: [],
+    diagnosedCount: 0,
+    aiFailedCount: 0,
+  },
+  generatedAt: '2026-01-01T00:00:12.000Z',
+});
 /** 列表页数据端点：三态场景统一接管，保证三页空态/骨架/错误态可复现 */
 const LIST_ENDPOINTS = [API.projects, API.inspections, API.issues];
 /** 记录被拦截的 URL，运行后可核对“只拦 API、不拦 /src/api 模块” */
@@ -146,6 +198,14 @@ async function applyScenario(context, current) {
     return;
   }
   if (current === 'empty' || current === 'filtered-empty') {
+    await context.route(API.inspectionReport, (route) => {
+      recordIntercept(API.inspectionReport, route);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: reportEmptyBody });
+    });
+    await context.route(API.inspectionDetail, (route) => {
+      recordIntercept(API.inspectionDetail, route);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: detailEmptyBody });
+    });
     await context.route(API.stats, (route) => {
       recordIntercept(API.stats, route);
       return route.fulfill({ status: 200, contentType: 'application/json', body: okBody(EMPTY_OVERVIEW) });
@@ -159,7 +219,17 @@ async function applyScenario(context, current) {
     return;
   }
   if (current === 'loading') {
-    // 延迟统计与列表接口，保留页头与骨架屏，避免网络空闲提前结束
+    // 延迟统计、列表与详情/报告接口，保留页头与骨架屏，避免网络空闲提前结束
+    await context.route(API.inspectionReport, async (route) => {
+      recordIntercept(API.inspectionReport, route);
+      await new Promise((resolve) => setTimeout(resolve, 12000));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: reportEmptyBody });
+    });
+    await context.route(API.inspectionDetail, async (route) => {
+      recordIntercept(API.inspectionDetail, route);
+      await new Promise((resolve) => setTimeout(resolve, 12000));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: detailFullBody });
+    });
     await context.route(API.stats, async (route) => {
       recordIntercept(API.stats, route);
       await new Promise((resolve) => setTimeout(resolve, 12000));
@@ -175,6 +245,14 @@ async function applyScenario(context, current) {
     return;
   }
   if (current === 'error') {
+    await context.route(API.inspectionReport, (route) => {
+      recordIntercept(API.inspectionReport, route);
+      return route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '报告接口暂时不可用') });
+    });
+    await context.route(API.inspectionDetail, (route) => {
+      recordIntercept(API.inspectionDetail, route);
+      return route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '巡检详情接口暂时不可用') });
+    });
     await context.route(API.stats, (route) => {
       recordIntercept(API.stats, route);
       return route.fulfill({ status: 500, contentType: 'application/json', body: errBody('INTERNAL_ERROR', '统计接口暂时不可用') });

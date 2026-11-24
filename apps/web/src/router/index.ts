@@ -42,7 +42,9 @@ const router = createRouter({
           path: 'reports',
           name: 'reports',
           component: () => import('@/views/ReportList.vue'),
-          meta: { title: '巡检报告' },
+          // 列表与详情必须区分：列表 h1 为「报告列表」，详情 h1 为「巡检报告」，
+          // 侧栏与 document.title 都取 meta.title，因此这里用列表名，避免导航与页面对不上
+          meta: { title: '报告列表' },
         },
         {
           path: 'reports/:id',

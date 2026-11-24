@@ -123,7 +123,8 @@ const menus = [
   { path: '/projects', label: '项目管理', icon: Folder },
   { path: '/inspections', label: '巡检任务', icon: VideoPlay },
   { path: '/issues', label: '异常列表', icon: Warning },
-  { path: '/reports', label: '巡检报告', icon: Document },
+  // 列表页导航名与 h1 一致：/reports 的 h1 是「报告列表」，详情 /reports/:id 才是「巡检报告」
+  { path: '/reports', label: '报告列表', icon: Document },
 ];
 
 function isActive(path: string): boolean {
@@ -180,7 +181,7 @@ const breadcrumbs = computed<Crumb[]>(() => {
     // 详情页只显示上级模块，当前页名由内容区 h1 承担（需求验收 2 / 范围 11①）
     case 'inspection-detail':
       return [{ label: '巡检任务', to: '/inspections' }];
-    // 报告详情上方为报告列表；列表页标题同为「巡检报告」，故面包屑用列表语义避免与详情标题重名
+    // 报告详情上方为上级列表页「报告列表」，与本页 h1「巡检报告」区分（设计 §5.1 裁定）
     case 'report':
       return [{ label: '报告列表', to: '/reports' }];
     case 'projects':
