@@ -220,6 +220,8 @@
 - 证据：`reports/tests/req-1-t8-final/stageB-visual-3r.json`、`stageB-api-click-3r.json`、`stageB-submit-r12.json`、`stageB-submit-r3.json`、
   `stageB-ui-7views/`（21 PNG）、`STAGE-B-dev04.md`（全过程记录）。
 - 未执行/未验证：1s 失败无现场样本；R3 脚本时序未定位；真实系统未纳入（沿用 A7.3 第 4 条）；前端只验默认态（场景态引用 #6）。
+- **无效轮通道覆盖范围**：`[env-blocked]` + `exit 3` 已覆盖 **`smoke-visual`、`smoke-click`、`smoke-api-structure`** 三类（后两者于 `32c329a` 补齐），聚合脚本按 `invalidRounds` 分流、不计入有效轮分母；**`smoke-submit`、`smoke-stage1~5`、`stability-3x` 遇同类 0 页/环境塌仍计真失败**（未接入该通道），不得按无效轮豁免。
+- **证据降级（submit 第 3 轮）**：`smoke-submit --rounds 1` 第 3 轮的 JSON 按仓根解析落入被检 worktree，随 worktree 删除而丢失；仅保留原样输出 `reports/tests/req-1-t8-final/review/stageB-submit-1r.runlog.txt`（1,193 B / 10:59，含“有效轮 <3 门槛”注解）→ **该轮无可复用 JSON，不宣称 JSON 级可校验**。
 
 ---
 
