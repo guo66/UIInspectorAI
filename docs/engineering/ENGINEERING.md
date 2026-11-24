@@ -38,6 +38,12 @@
 
 凭据由宿主安全配置管理（`.env` 或部署环境），不写入源码与提交。
 
+### AI 开关与环境口径
+
+`AI_ENABLED` 只允许单值（`true`/`false`），派工说明、handoff 与任务节点 `meta` 一律不得写成“`AI_ENABLED=false` 或 `AI_PROVIDER=mock`”这类二选一：`config.ts` 的 `AI_ENABLED` 默认为 `true`，`AI_PROVIDER=mock` 只是在开启后改为合成诊断（`diagnose.ts` 中 provider 为 mock 时恒判可用），两者不等价。
+
+以“AI 关闭”为前提的验证须同时满足三条，缺一记“环境不合规”：① 启动环境变量单值 `AI_ENABLED=false`；② `/api/health` 回读 `ai.enabled=false`（记录读数时刻）；③ 该轮 `diagnoses` 无 `model=mock` 行。以 mock 合成输出为目的的专项实例（如阶段 4）另起端口与独立数据目录，证据统一标注「AI=mock 合成输出」，不得与“AI 无产出、不计量”的轮次并列。历史缺陷：任务节点 #115 与 #123 的 `env.ai` 曾复制同一段二选一模板，导致 13 轮巡检与 87 条合成诊断作废。
+
 ## UI 实现
 前端视觉、组件状态和响应规则见 [UI 规范](../ui-spec/UI-SPEC.md)，由前端开发维护并随实现提交。组件库为 Element Plus，设计令牌与 Element Plus 覆写在 `apps/web/src/styles.css`（`:root` 下的 `--uiai-*` 变量），页面路由在 `apps/web/src/router/index.ts`，构建命令 `npm run build`。req#2 正在把令牌体系与七个视图的布局重做（方案见 [UI 重设计](../design/req-02-ui-redesign.md)），实施后 UI 规范升级到 2.0 并在同一次提交登记新令牌与页面范围。
 
@@ -195,6 +201,8 @@ req#3 承接方案：[UI 承接设计](../design/req-03-ui-continuation.md)。�
 4. **共享实例的重启/停止须由项目负责人或其授权人执行**，其他成员先报备并等待窗口；操作后回读 `/api/health`（含 `db`、`ai`、`enhancement`）确认恢复，并把中断时段与影响范围写入任务节点。
 
 **停/重启执行权**：共享实例（18000/18001/18002/18003）的启停执有权在项目负责人，执行可交由架构师（product-02）代办；其他成员一律“先报不先动”。启动方式固定为仓库根 + `PORT=18001 HOST=127.0.0.1 DATA_DIR=./data STORAGE_DIR=./storage AI_ENABLED=true AI_PROVIDER=deepseek`，由 `tsx` 拉起，不改为 `npm run dev`、不引入新的 PID 管理方式。
+
+**启停报备**：共享端口（18000/18001/18002/18003）与隔离实例的任何启停，操作前须在协作话题报「owner + 原因 + 时刻」，操作后报 `/api/health` 回读（含 `status`、`db`、`ai`）与监听 PID；未报备而发生的变动一律按事故记录。
 
 **事故记录（2026-11-24，两起同类，均不计为产品缺陷）**：
 
