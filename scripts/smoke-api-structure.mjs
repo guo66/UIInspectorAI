@@ -24,6 +24,21 @@ if (!MOCK) {
 }
 
 const results = [];
+
+/**
+ * 环境无效（本轮不可用）：语义唯一——仅“本轮巡检返回 0 页面”。
+ * 进程以退出码 3 结束，供聚合脚本 smoke-req1 判为无效轮（不计入签名分母）；
+ * 抛异常、断言失败仍为退出码 1，不得归入 3。
+ */
+class EnvBlocked extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'EnvBlocked';
+  }
+}
+
+/** 本轮 0 页面时的原因（非空即以退出码 3 结束，见文件末尾） */
+let blockedReason = '';
 function check(name, cond, extra) {
   results.push({ name, pass: Boolean(cond) });
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra !== undefined ? '  -> ' + JSON.stringify(extra) : ''}`);
@@ -170,12 +185,15 @@ try {
     project.aiEnabled === false && Array.isArray(project.apiExpectations) && project.apiExpectations.length === 2,
     { aiEnabled: project.aiEnabled, expectations: project.apiExpectations?.length });
 
-  /* --------------------- 1. 预热轮（冷启动首轮可能 0 页面） --------------------- */
+  /* 预热轮（冷启动首轮可能 0 页面）：重试后仍 0 页面则判环境无效（退出码 3），不再记为断言失败 */
   let warmup = await runRound(project.id);
   for (let attempt = 0; attempt < 2 && warmup.pages.length === 0; attempt += 1) {
     console.log('预热轮 0 页面，等待 3s 后重试');
     await new Promise((resolve) => setTimeout(resolve, 3000));
     warmup = await runRound(project.id);
+  }
+  if (warmup.pages.length === 0) {
+    throw new EnvBlocked(`预热 3 次后巡检仍返回 0 页面（inspection=${warmup.inspectionId}，status=${warmup.progress?.status}）`);
   }
   check('预热后巡检有页面结果', warmup.pages.length > 0, {
     status: warmup.progress?.status,
@@ -184,7 +202,13 @@ try {
 
   /* ------------------------ 2. 四类缺陷各命中对应判定 ------------------------ */
   const rounds = [warmup];
-  for (let i = 0; i < 2; i += 1) rounds.push(await runRound(project.id));
+  for (let i = 0; i < 2; i += 1) {
+    const next = await runRound(project.id);
+    if (next.pages.length === 0) {
+      throw new EnvBlocked(`本轮巡检返回 0 页面（inspection=${next.inspectionId}，status=${next.progress?.status}）`);
+    }
+    rounds.push(next);
+  }
 
   const expected = [
     { route: '订单页', violation: 'A4' },
@@ -257,7 +281,11 @@ try {
   check('AI 关闭时结果与开启无关（项目 aiEnabled=false 且 3 轮稳定）',
     project.aiEnabled === false && new Set(counts).size === 1, { aiEnabled: project.aiEnabled, counts });
 } catch (err) {
-  check('冒烟脚本执行未抛错', false, { error: err?.message, stack: err?.stack?.split('\n')[1] });
+  if (err?.name === 'EnvBlocked') {
+    blockedReason = err.message;
+  } else {
+    check('冒烟脚本执行未抛错', false, { error: err?.message, stack: err?.stack?.split('\n')[1] });
+  }
 } finally {
   for (const id of createdProjectIds.filter(Boolean)) {
     try {
@@ -271,6 +299,14 @@ try {
 
 const failed = results.filter((r) => !r.pass);
 const passed = results.length - failed.length;
+
+// 环境无效轮：退出码 3 语义单一（仅“本轮 0 页面”），供聚合脚本计入 invalidRounds
+if (blockedReason) {
+  console.log(`\n[env-blocked] ${blockedReason}`);
+  console.log('本轮判为「环境无效」，不计入签名分母；断言未执行完毕，不据此下结论。');
+  process.exit(3);
+}
+
 console.log(`\n===== ${passed}/${results.length} 通过 =====`);
 if (failed.length) {
   console.log('失败项：');

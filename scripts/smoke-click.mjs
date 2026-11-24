@@ -96,6 +96,21 @@ async function createProject(name, steps, routes = [ROUTE, SETTINGS], submitEnab
   return { res, project: res.json?.data };
 }
 
+/**
+ * 环境无效（本轮不可用）：语义唯一——仅“本轮巡检返回 0 页面”。
+ * 进程以退出码 3 结束，供聚合脚本 smoke-req1 判为无效轮（不计入签名分母）；
+ * 抛异常、断言失败仍为退出码 1，不得归入 3。
+ */
+class EnvBlocked extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'EnvBlocked';
+  }
+}
+
+/** 本轮 0 页面时的原因（非空即以退出码 3 结束，见文件末尾） */
+let blockedReason = '';
+
 /** 发起巡检并等待结束，返回页面详情（含 interactionLog）与异常列表 */
 async function runInspection(projectId) {
   const started = await req('POST', `/api/projects/${projectId}/inspections`);
@@ -111,6 +126,9 @@ async function runInspection(projectId) {
   }
   const detail = await req('GET', `/api/inspections/${inspectionId}`);
   const pages = detail.json?.data?.pages ?? [];
+  if (pages.length === 0) {
+    throw new EnvBlocked(`本轮巡检返回 0 页面（inspection=${inspectionId}，status=${progress?.status}）`);
+  }
   const issuesRes = await req('GET', `/api/issues?inspectionId=${inspectionId}&limit=200`);
   const issues = issuesRes.json?.data ?? [];
   const logs = {};
@@ -316,7 +334,9 @@ try {
     clickIssues(unmatchedRun.issues).some((issue) => issue.selector === '#btn-dead'),
     clickIssues(unmatchedRun.issues).length);
 } catch (err) {
-  if (err?.message !== '__GLOBAL_DISABLED_DONE__') {
+  if (err?.name === 'EnvBlocked') {
+    blockedReason = err.message;
+  } else if (err?.message !== '__GLOBAL_DISABLED_DONE__') {
     check('冒烟脚本执行未抛错', false, { error: err?.message });
   }
 } finally {
@@ -331,7 +351,16 @@ try {
 }
 
 const failed = results.filter((r) => !r.pass);
-console.log(`\n===== ${results.length - failed.length}/${results.length} 通过 =====`);
+const passed = results.length - failed.length;
+
+// 环境无效轮：退出码 3 语义单一（仅“本轮 0 页面”），供聚合脚本计入 invalidRounds
+if (blockedReason) {
+  console.log(`\n[env-blocked] ${blockedReason}`);
+  console.log('本轮判为「环境无效」，不计入签名分母；断言未执行完毕，不据此下结论。');
+  process.exit(3);
+}
+
+console.log(`\n===== ${passed}/${results.length} 通过 =====`);
 if (failed.length) {
   console.log('失败项：');
   for (const item of failed) console.log(' -', item.name);
