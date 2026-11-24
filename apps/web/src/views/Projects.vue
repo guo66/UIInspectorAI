@@ -43,6 +43,14 @@
         <el-table-column v-if="!compact" label="巡检页面" width="100">
           <template #default="{ row }">{{ row.routes.length }} 个</template>
         </el-table-column>
+        <el-table-column v-if="!compact" label="增强配置" width="120">
+          <template #default="{ row }">
+            <el-tag v-if="enhancementCount(row)" size="small" type="primary" effect="light">
+              {{ enhancementCount(row) }} 项
+            </el-tag>
+            <span v-else class="muted">未配置</span>
+          </template>
+        </el-table-column>
         <el-table-column v-if="!compact" label="密码" width="96">
           <template #default="{ row }">
             <el-tag v-if="row.hasPassword" size="small" type="success" effect="light">已配置</el-tag>
@@ -78,6 +86,21 @@
     </div>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑项目' : '新增项目'" width="720px" top="6vh">
+      <el-alert
+        v-if="fieldErrors.length"
+        type="error"
+        :closable="false"
+        show-icon
+        class="form-errors"
+        title="保存被拒绝，请按下列字段修改后重试"
+      >
+        <ul class="form-errors__list">
+          <li v-for="(item, index) in fieldErrors" :key="index">
+            <span class="mono">{{ item.path }}</span>：{{ item.message }}
+          </li>
+        </ul>
+      </el-alert>
+
       <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
         <section class="form-section">
           <h2 class="form-section__title">基础信息</h2>
@@ -128,6 +151,20 @@
             />
           </el-form-item>
         </section>
+
+        <ProjectEnhancementForm
+          v-model:interaction="form.interactionConfig"
+          v-model:expectations="form.apiExpectations"
+          v-model:visual="form.visualConfig"
+          :routes="form.routes"
+        />
+
+        <ProjectBaselines
+          v-if="editingId"
+          :project-id="editingId"
+          :routes="form.routes"
+          :refresh-key="baselineRefresh"
+        />
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -140,14 +177,30 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
-import type { ProjectDto } from '@shared';
+import {
+  VISUAL_DEFAULT_MIN_CLUSTER_PIXELS,
+  VISUAL_DEFAULT_PIXEL_TOLERANCE,
+  VISUAL_DEFAULT_THRESHOLD,
+  type ApiExpectation,
+  type InteractionConfig,
+  type ProjectDto,
+  type VisualConfig,
+} from '@shared';
 import { projectsApi, type ProjectPayload } from '@/api/projects';
-import { toastError } from '@/api/client';
+import { ApiError, toastError } from '@/api/client';
 import { useCompactColumns } from '@/composables/useCompactColumns';
 import { formatShortTime } from '@/utils/time';
 import EmptyState from '@/components/EmptyState.vue';
 import LoadingState from '@/components/LoadingState.vue';
 import ErrorState from '@/components/ErrorState.vue';
+import ProjectEnhancementForm from '@/components/ProjectEnhancementForm.vue';
+import ProjectBaselines from '@/components/ProjectBaselines.vue';
+
+interface ProjectForm extends ProjectPayload {
+  interactionConfig: InteractionConfig;
+  apiExpectations: ApiExpectation[];
+  visualConfig: VisualConfig;
+}
 
 const projects = ref<ProjectDto[]>([]);
 const loading = ref(false);
@@ -157,10 +210,25 @@ const dialogVisible = ref(false);
 const editingId = ref<string | null>(null);
 const formRef = ref<FormInstance>();
 const compact = useCompactColumns();
+const fieldErrors = ref<{ path: string; message: string }[]>([]);
+const baselineRefresh = ref(0);
 
-const form = reactive<ProjectPayload>(emptyForm());
+const form = reactive<ProjectForm>(emptyForm());
 
-function emptyForm(): ProjectPayload {
+function defaultInteraction(): InteractionConfig {
+  return { version: 1, submitEnabled: false, steps: [] };
+}
+
+function defaultVisual(): VisualConfig {
+  return {
+    enabled: true,
+    threshold: VISUAL_DEFAULT_THRESHOLD,
+    pixelTolerance: VISUAL_DEFAULT_PIXEL_TOLERANCE,
+    minClusterPixels: VISUAL_DEFAULT_MIN_CLUSTER_PIXELS,
+  };
+}
+
+function emptyForm(): ProjectForm {
   return {
     name: '',
     baseUrl: '',
@@ -170,6 +238,9 @@ function emptyForm(): ProjectPayload {
     password: '',
     routes: [{ name: '首页', path: '/' }],
     aiEnabled: true,
+    interactionConfig: defaultInteraction(),
+    apiExpectations: [],
+    visualConfig: defaultVisual(),
   };
 }
 
@@ -192,6 +263,15 @@ const statusLabel = (v: string) => STATUS_LABELS[v] ?? v;
 const statusType = (v: string) =>
   v === 'success' ? 'success' : v === 'failed' ? 'danger' : v === 'partial' ? 'warning' : 'info';
 
+/** 列表只统计已配置的增强项，空配置不显示徽标 */
+function enhancementCount(row: ProjectDto): number {
+  const steps = row.interactionConfig?.steps?.length ?? 0;
+  const expectations = row.apiExpectations?.length ?? 0;
+  const submitOn = row.interactionConfig?.submitEnabled ? 1 : 0;
+  const visualOff = row.visualConfig && row.visualConfig.enabled === false ? 1 : 0;
+  return steps + expectations + submitOn + visualOff;
+}
+
 async function load() {
   loading.value = true;
   failed.value = false;
@@ -209,12 +289,21 @@ function addRoute() {
 }
 
 function removeRoute(index: number) {
-  form.routes.splice(index, 1);
+  const [removed] = form.routes.splice(index, 1);
+  fieldErrors.value = [];
+  if (!removed) return;
+  // 删页面时必须同时裁剪引用该页面的交互步骤：否则保存配置会因 routePath 不存在被 400 拒绝（设计 §5-6）
+  const pruned = form.interactionConfig.steps.filter((step) => step.routePath === removed.path);
+  if (pruned.length > 0) {
+    form.interactionConfig.steps = form.interactionConfig.steps.filter((step) => step.routePath !== removed.path);
+    ElMessage.info(`已同时移除 ${pruned.length} 个引用「${removed.name || removed.path}」的交互步骤`);
+  }
 }
 
 function resetForm() {
   Object.assign(form, emptyForm());
   editingId.value = null;
+  fieldErrors.value = [];
   formRef.value?.clearValidate();
 }
 
@@ -235,15 +324,66 @@ function openEdit(row: ProjectDto) {
     password: '',
     routes: row.routes.map((r) => ({ ...r })),
     aiEnabled: row.aiEnabled,
+    interactionConfig: {
+      version: 1,
+      submitEnabled: row.interactionConfig?.submitEnabled ?? false,
+      steps: (row.interactionConfig?.steps ?? []).map((step) => ({ ...step })),
+    },
+    apiExpectations: (row.apiExpectations ?? []).map((expectation) => ({
+      ...expectation,
+      requiredFields: (expectation.requiredFields ?? []).map((field) => ({ ...field })),
+    })),
+    visualConfig: { ...defaultVisual(), ...(row.visualConfig ?? {}) },
   });
   dialogVisible.value = true;
+}
+
+/** 服务端字段级错误：Zod details 形如 [{ path: ['steps', 0, 'selector'], message }] */
+function collectFieldErrors(error: unknown): { path: string; message: string }[] {
+  if (!(error instanceof ApiError) || !Array.isArray(error.details)) return [];
+  return error.details
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .map((item) => {
+      // 服务端 parseWith 已把 path 拼成字符串（如 interactionConfig.steps.0.selector）；
+      // 兼容数组与缺失两种历史形态，避免把字段级错误显示成笼统的「配置」
+      const rawPath = item.path;
+      const path = Array.isArray(rawPath)
+        ? rawPath.join('.')
+        : typeof rawPath === 'string' && rawPath.length > 0
+          ? rawPath
+          : '配置';
+      return { path, message: typeof item.message === 'string' ? item.message : '配置非法' };
+    });
 }
 
 async function submit() {
   const valid = await formRef.value?.validate().catch(() => false);
   if (!valid) return;
 
-  const payload: ProjectPayload = { ...form, routes: form.routes.filter((r) => r.name && r.path) };
+  fieldErrors.value = [];
+  const payload: ProjectPayload = {
+    ...form,
+    routes: form.routes.filter((r) => r.name && r.path),
+    interactionConfig: {
+      version: 1,
+      submitEnabled: form.interactionConfig.submitEnabled,
+      steps: form.interactionConfig.steps.map((step) => ({
+        type: step.type,
+        selector: step.selector,
+        routePath: step.routePath,
+        expect: step.expect ?? 'any',
+        timeoutMs: step.timeoutMs ?? undefined,
+        label: step.label || undefined,
+      })),
+    },
+    apiExpectations: form.apiExpectations.map((expectation) => ({
+      ...expectation,
+      name: expectation.name || undefined,
+      method: expectation.method || undefined,
+      requiredFields: expectation.requiredFields.filter((field) => field.path),
+    })),
+    visualConfig: { ...form.visualConfig },
+  };
   if (!payload.password) delete payload.password;
 
   saving.value = true;
@@ -251,6 +391,7 @@ async function submit() {
     if (editingId.value) {
       await projectsApi.update(editingId.value, payload);
       ElMessage.success('已保存');
+      baselineRefresh.value += 1;
     } else {
       await projectsApi.create(payload);
       ElMessage.success('已创建');
@@ -258,7 +399,13 @@ async function submit() {
     dialogVisible.value = false;
     await load();
   } catch (err) {
-    toastError(err);
+    const errors = collectFieldErrors(err);
+    if (errors.length > 0) {
+      fieldErrors.value = errors;
+      ElMessage.error('保存被拒绝：配置存在字段级错误，请按提示修改');
+    } else {
+      toastError(err);
+    }
   } finally {
     saving.value = false;
   }
@@ -299,5 +446,14 @@ onMounted(load);
 .route-name {
   width: 180px;
   flex: none;
+}
+
+.form-errors {
+  margin-bottom: var(--uiai-space-3);
+}
+
+.form-errors__list {
+  margin: 0;
+  padding-left: var(--uiai-space-4);
 }
 </style>

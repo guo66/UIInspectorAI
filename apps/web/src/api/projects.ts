@@ -1,4 +1,10 @@
-import type { ProjectDto } from '@shared';
+import type {
+  ApiExpectation,
+  InteractionConfig,
+  ProjectDto,
+  VisualBaselineDto,
+  VisualConfig,
+} from '@shared';
 import { http } from './client';
 
 export interface ProjectPayload {
@@ -10,6 +16,12 @@ export interface ProjectPayload {
   password?: string;
   routes: { name: string; path: string }[];
   aiEnabled: boolean;
+  /** 巡检增强：交互步骤与提交开关；缺省表示沿用服务端存量配置 */
+  interactionConfig?: InteractionConfig;
+  /** 巡检增强：接口结构期望 */
+  apiExpectations?: ApiExpectation[];
+  /** 巡检增强：视觉比对开关与阈值 */
+  visualConfig?: VisualConfig;
 }
 
 export const projectsApi = {
@@ -18,6 +30,15 @@ export const projectsApi = {
   create: (payload: ProjectPayload) => http.post<ProjectDto>('/projects', payload),
   update: (id: string, payload: Partial<ProjectPayload>) => http.put<ProjectDto>(`/projects/${id}`, payload),
   remove: (id: string) => http.delete(`/projects/${id}`),
+};
+
+export const baselinesApi = {
+  list: (projectId: string) => http.get<VisualBaselineDto[]>(`/projects/${projectId}/baselines`),
+  /** 用同项目某次巡检的成功页截图覆盖该路由基线；覆盖写，可幂等重试 */
+  upsert: (projectId: string, payload: { routePath: string; pageResultId: string }) =>
+    http.post<VisualBaselineDto>(`/projects/${projectId}/baselines`, payload),
+  remove: (projectId: string, baselineId: string) =>
+    http.delete(`/projects/${projectId}/baselines/${baselineId}`),
 };
 
 export interface HealthPayload {

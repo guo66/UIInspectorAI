@@ -17,7 +17,7 @@
             <el-option label="低危" value="low" />
           </el-select>
           <el-select v-model="type" placeholder="异常类型" clearable class="filter-type" @change="load">
-            <el-option v-for="(label, key) in TYPE_LABELS" :key="key" :label="label" :value="key" />
+            <el-option v-for="(label, key) in ISSUE_TYPE_LABELS" :key="key" :label="label" :value="key" />
           </el-select>
           <el-button :loading="loading" @click="load">刷新</el-button>
         </div>
@@ -37,16 +37,16 @@
             <span class="truncate" :title="row.title">{{ row.title }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="!compact" label="类型" width="150">
+        <el-table-column v-if="!compact" label="类型" width="172">
           <template #default="{ row }">
-            <el-tag size="small" type="info" effect="plain">{{ TYPE_LABELS[row.type] ?? row.type }}</el-tag>
+            <el-tag size="small" type="info" effect="plain">{{ typeLabel(row.type) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="严重度" width="100">
           <template #default="{ row }">
             <span class="severity" :class="`severity--${row.severity}`">
               <span class="severity__dot" aria-hidden="true" />
-              {{ SEVERITY_LABELS[row.severity] ?? row.severity }}
+              {{ severityLabel(row.severity) }}
             </span>
           </template>
         </el-table-column>
@@ -100,13 +100,13 @@
       <template v-if="detail">
         <section class="drawer-section">
           <h2 class="drawer-section__title">摘要</h2>
-          <el-descriptions :column="1" border size="small">
+          <el-descriptions :column="1" border size="small" label-width="88px">
             <el-descriptions-item label="标题">{{ detail.title }}</el-descriptions-item>
             <el-descriptions-item label="类型">
-              {{ TYPE_LABELS[detail.type] ?? detail.type }}
+              {{ typeLabel(detail.type) }}
               <span class="severity" :class="`severity--${detail.severity}`">
                 <span class="severity__dot" aria-hidden="true" />
-                {{ SEVERITY_LABELS[detail.severity] }}
+                {{ severityLabel(detail.severity) }}
               </span>
             </el-descriptions-item>
             <el-descriptions-item label="项目">{{ detail.projectName ?? '-' }}</el-descriptions-item>
@@ -138,14 +138,114 @@
           </div>
           <p v-else class="muted">该异常没有关联截图。</p>
 
-          <h3 class="evidence-title">规则输出</h3>
-          <pre class="evidence">{{ JSON.stringify(detail.evidence, null, 2) }}</pre>
+          <template v-if="visualEvidence">
+            <h3 class="evidence-title">视觉差异区域（{{ visualEvidence.clusters.length }} 处）</h3>
+            <p class="evidence-hint">
+              差异像素占比 {{ formatRatio(visualEvidence.ratio) }}（阈值 {{ formatRatio(visualEvidence.threshold) }}，像素容差
+              {{ visualEvidence.pixelTolerance }}）
+              <template v-if="visualEvidence.baselineWidth">
+                · 基线尺寸 {{ visualEvidence.baselineWidth }}×{{ visualEvidence.baselineHeight }}
+              </template>
+            </p>
+            <ul class="cluster-list">
+              <li v-for="(cluster, index) in visualEvidence.clusters" :key="index" class="cluster">
+                <div class="cluster__meta">
+                  <span class="cluster__title">区域 {{ index + 1 }}</span>
+                  <span class="mono muted">
+                    x={{ cluster.bbox.x }} y={{ cluster.bbox.y }} {{ cluster.bbox.width }}×{{ cluster.bbox.height }} ·
+                    {{ cluster.pixels }} px
+                  </span>
+                </div>
+                <el-image
+                  v-if="cropUrl(cluster.cropIndex ?? index)"
+                  :src="cropUrl(cluster.cropIndex ?? index) as string"
+                  :preview-src-list="[cropUrl(cluster.cropIndex ?? index) as string]"
+                  fit="contain"
+                  class="cluster__crop"
+                  preview-teleported
+                >
+                  <template #error>
+                    <span class="muted cluster__crop-fallback">该区域没有裁剪图</span>
+                  </template>
+                </el-image>
+                <span v-else class="muted">该区域没有裁剪图</span>
+              </li>
+            </ul>
+          </template>
 
-          <el-collapse v-if="consoleLog.length || networkLog.length">
-            <el-collapse-item :title="`Console 证据（${consoleLog.length} 条）`" name="console">
+          <template v-if="interactionEvidence">
+            <h3 class="evidence-title">交互信号</h3>
+            <div class="signal-grid">
+              <span
+                v-for="signal in SIGNALS"
+                :key="signal.key"
+                class="signal"
+                :class="{ 'signal--on': Boolean(interactionEvidence.signals?.[signal.key]) }"
+              >
+                {{ signal.label }}：{{ interactionEvidence.signals?.[signal.key] ? '有' : '无' }}
+              </span>
+            </div>
+            <dl class="kv">
+              <dt>步骤</dt>
+              <dd>
+                #{{ interactionEvidence.stepIndex + 1 }}
+                <template v-if="interactionEvidence.label"> · {{ interactionEvidence.label }}</template>
+                <template v-if="interactionEvidence.stepType">（{{ interactionEvidence.stepType === 'submit' ? '表单提交' : '点击' }}）</template>
+              </dd>
+              <dt>页面路径</dt>
+              <dd class="mono">{{ interactionEvidence.routePath ?? '-' }}</dd>
+              <dt>结果</dt>
+              <dd>{{ outcomeLabel(interactionEvidence.outcome) }}</dd>
+              <template v-if="stepLog?.reason">
+                <dt>拒绝/跳过原因</dt>
+                <dd>{{ reasonLabel(stepLog.reason) }}</dd>
+              </template>
+              <template v-if="interactionEvidence.request">
+                <dt>提交请求</dt>
+                <dd class="mono">
+                  {{ interactionEvidence.request.method ?? 'GET' }} {{ interactionEvidence.request.url }}
+                  <template v-if="interactionEvidence.request.status"> → HTTP {{ interactionEvidence.request.status }}</template>
+                  <template v-else-if="interactionEvidence.request.failure"> → 失败 {{ interactionEvidence.request.failure }}</template>
+                </dd>
+              </template>
+              <template v-if="interactionEvidence.feedback?.text">
+                <dt>可见反馈</dt>
+                <dd>{{ interactionEvidence.feedback.text }}</dd>
+              </template>
+            </dl>
+          </template>
+
+          <template v-if="apiEvidence">
+            <h3 class="evidence-title">接口结构命中字段</h3>
+            <p class="evidence-hint">
+              <span class="mono">{{ apiEvidence.method }} {{ apiEvidence.url }}</span>
+              · HTTP {{ apiEvidence.status }}
+              <template v-if="apiEvidence.expectation"> · 期望「{{ apiEvidence.expectation }}」</template>
+            </p>
+            <el-table v-if="apiEvidence.mismatches?.length" :data="apiEvidence.mismatches" size="small" class="mismatch-table">
+              <el-table-column prop="path" label="字段路径" min-width="160">
+                <template #default="{ row }"><span class="mono">{{ row.path }}</span></template>
+              </el-table-column>
+              <el-table-column prop="expected" label="期望类型" width="110" />
+              <el-table-column prop="actual" label="实际" width="110" />
+            </el-table>
+            <p v-else class="muted">该接口未命中字段级差异。</p>
+            <template v-if="apiEvidence.bodyPreview">
+              <h4 class="evidence-title evidence-title--sub">
+                响应预览{{ apiEvidence.bodyTruncated ? '（已截断）' : '' }}
+              </h4>
+              <pre class="evidence">{{ apiEvidence.bodyPreview }}</pre>
+            </template>
+          </template>
+
+          <el-collapse class="evidence-collapse">
+            <el-collapse-item :title="`原始证据 JSON（${evidenceKindLabel}）`" name="raw">
+              <pre class="evidence">{{ JSON.stringify(detail.evidence, null, 2) }}</pre>
+            </el-collapse-item>
+            <el-collapse-item v-if="consoleLog.length" :title="`Console 证据（${consoleLog.length} 条）`" name="console">
               <pre class="evidence">{{ consoleText }}</pre>
             </el-collapse-item>
-            <el-collapse-item :title="`Network 证据（${networkLog.length} 条）`" name="network">
+            <el-collapse-item v-if="networkLog.length" :title="`Network 证据（${networkLog.length} 条）`" name="network">
               <pre class="evidence">{{ networkText }}</pre>
             </el-collapse-item>
           </el-collapse>
@@ -175,8 +275,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import type { ConsoleEntry, IssueDto, NetworkEntry } from '@shared';
-import { issuesApi, pagesApi, type IssueDetail } from '@/api/issues';
+import {
+  ISSUE_TYPE_LABELS,
+  SEVERITY_LABELS,
+  type ConsoleEntry,
+  type InteractionStepLog,
+  type IssueDto,
+  type NetworkEntry,
+} from '@shared';
+import {
+  issuesApi,
+  pagesApi,
+  type ApiStructureEvidence,
+  type InteractionEvidence,
+  type IssueDetail,
+  type VisualDiffEvidence,
+} from '@/api/issues';
 import { useCompactColumns } from '@/composables/useCompactColumns';
 import { formatDateTime } from '@/utils/time';
 import EmptyState from '@/components/EmptyState.vue';
@@ -193,9 +307,106 @@ const drawerVisible = ref(false);
 const detail = ref<IssueDetail | null>(null);
 const consoleLog = ref<ConsoleEntry[]>([]);
 const networkLog = ref<NetworkEntry[]>([]);
+const pageLog = ref<InteractionStepLog[]>([]);
 const compact = useCompactColumns();
 
 const hasFilter = computed(() => Boolean(severity.value || type.value));
+
+const AI_LABELS: Record<string, string> = {
+  none: '未诊断',
+  pending: '诊断中',
+  done: '已诊断',
+  failed: '诊断失败',
+  skipped: '已跳过',
+};
+
+const SIGNALS = [
+  { key: 'domChanged', label: 'DOM 变化' },
+  { key: 'networkSent', label: '网络请求' },
+  { key: 'routeChanged', label: '路由变化' },
+  { key: 'visibleFeedback', label: '可见反馈' },
+] as const;
+
+const OUTCOME_LABELS: Record<string, string> = {
+  responded: '有响应',
+  'no-response': '无响应',
+  skipped: '已跳过',
+  refused: '已拒绝',
+  ok: '提交成功',
+  'error-shown': '出现错误提示',
+  'no-request': '未发请求',
+  'no-feedback': '无反馈',
+  'error-no-feedback': '错误无反馈',
+  'request-failed': '请求失败',
+  unobservable: '不可观测',
+};
+
+const REASON_LABELS: Record<string, string> = {
+  globally_disabled: '交互巡检全局关闭',
+  route_unmatched: '页面路径未匹配',
+  route_mismatch: '页面路径不一致',
+  submit_disabled: '项目未启用表单提交',
+  submit_pending: '提交步骤尚未接入（历史记录）',
+  step_limit: '超出步骤上限',
+  dangerous_selector: '选择器命中危险动作',
+  element_not_found: '未找到元素',
+  not_visible: '元素不可见',
+  disabled: '元素处于禁用状态',
+  covered_by_overlay: '元素被遮挡',
+  click_failed: '点击失败',
+  probe_error: '探针执行失败',
+  page_closed: '页面已关闭',
+  previous_step_navigated: '上一步发生导航',
+  navigation_after_submit: '提交后整页导航，反馈不可观测',
+  'no-write-request': '窗口内无写请求',
+};
+
+const evidenceObj = computed<Record<string, unknown>>(() => detail.value?.evidence ?? {});
+const evidenceKind = computed(() => String(evidenceObj.value.kind ?? ''));
+
+const visualEvidence = computed<VisualDiffEvidence | null>(() =>
+  evidenceKind.value === 'visual-diff' ? (evidenceObj.value as unknown as VisualDiffEvidence) : null,
+);
+
+const interactionEvidence = computed<InteractionEvidence | null>(() =>
+  evidenceKind.value === 'interaction' || evidenceKind.value === 'form-submit'
+    ? (evidenceObj.value as unknown as InteractionEvidence)
+    : null,
+);
+
+const apiEvidence = computed<ApiStructureEvidence | null>(() =>
+  evidenceKind.value === 'api-structure' ? (evidenceObj.value as unknown as ApiStructureEvidence) : null,
+);
+
+/** 本异常对应步骤在整页交互日志中的记录，用于展示拒绝/跳过原因 */
+const stepLog = computed<InteractionStepLog | null>(() => {
+  const index = interactionEvidence.value?.stepIndex;
+  if (index === undefined) return null;
+  return pageLog.value.find((entry) => entry.stepIndex === index) ?? null;
+});
+
+const evidenceKindLabel = computed(() => {
+  const kind = evidenceKind.value;
+  if (kind === 'visual-diff') return '视觉差异';
+  if (kind === 'interaction') return '交互信号';
+  if (kind === 'form-submit') return '表单提交';
+  if (kind === 'api-structure') return '接口结构';
+  return kind || '规则输出';
+});
+
+const severityLabel = (value: string) =>
+  SEVERITY_LABELS[value as keyof typeof SEVERITY_LABELS] ?? value;
+const typeLabel = (value: string) => ISSUE_TYPE_LABELS[value as keyof typeof ISSUE_TYPE_LABELS] ?? value;
+const outcomeLabel = (value?: string) => (value ? OUTCOME_LABELS[value] ?? value : '-');
+const reasonLabel = (value?: string) => (value ? REASON_LABELS[value] ?? value : '-');
+const formatRatio = (value: number) => `${(value * 100).toFixed(2)}%`;
+
+/** 视觉差异裁剪图：仅前 3 个聚类有图，其余返回 null 由模板降级为文本 */
+function cropUrl(index: number): string | null {
+  const pageResultId = detail.value?.pageResultId;
+  if (!pageResultId || index > 2) return null;
+  return `/api/files/visual-diff/${pageResultId}/${index}`;
+}
 
 const consoleText = computed(() =>
   consoleLog.value.length
@@ -215,25 +426,6 @@ const networkText = computed(() =>
         .join('\n')
     : '（无）',
 );
-
-const TYPE_LABELS: Record<string, string> = {
-  blank: '白屏/主体缺失',
-  overflow: '水平溢出',
-  'main-area': '主区域尺寸异常',
-  'out-of-viewport': '元素超出视口',
-  overlap: '元素遮挡',
-  'image-broken': '图片加载失败',
-  'console-error': 'Console 错误',
-  'network-error': '接口/请求异常',
-};
-const SEVERITY_LABELS: Record<string, string> = { high: '高危', medium: '中危', low: '低危' };
-const AI_LABELS: Record<string, string> = {
-  none: '未诊断',
-  pending: '诊断中',
-  done: '已诊断',
-  failed: '诊断失败',
-  skipped: '已跳过',
-};
 
 const shortPath = (url: string) => {
   try {
@@ -277,12 +469,14 @@ async function openDetailById(id: string) {
   detail.value = null;
   consoleLog.value = [];
   networkLog.value = [];
+  pageLog.value = [];
   try {
     detail.value = await issuesApi.get(id);
     if (detail.value?.pageResultId) {
       const page = await pagesApi.get(detail.value.pageResultId);
       consoleLog.value = page.consoleLog ?? [];
       networkLog.value = page.networkLog ?? [];
+      pageLog.value = page.interactionLog ?? [];
     }
   } catch {
     drawerVisible.value = false;
@@ -339,6 +533,103 @@ onMounted(async () => {
   font: var(--uiai-font-caption);
   font-weight: 600;
   color: var(--uiai-text-2);
+}
+
+.evidence-title--sub {
+  margin-top: var(--uiai-space-3);
+}
+
+.evidence-hint {
+  margin: 0 0 var(--uiai-space-3);
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-3);
+}
+
+.cluster-list {
+  margin: 0 0 var(--uiai-space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.cluster {
+  padding: var(--uiai-space-3);
+  margin-bottom: var(--uiai-space-2);
+  border: 1px solid var(--uiai-border);
+  border-radius: var(--uiai-radius-sm);
+  background: var(--uiai-surface-subtle);
+}
+
+.cluster__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uiai-space-2);
+  align-items: baseline;
+  margin-bottom: var(--uiai-space-2);
+}
+
+.cluster__title {
+  font: var(--uiai-font-caption);
+  font-weight: 600;
+  color: var(--uiai-text-2);
+}
+
+.cluster__crop {
+  max-width: 100%;
+  max-height: 160px;
+  border: 1px solid var(--uiai-border);
+  border-radius: var(--uiai-radius-xs);
+}
+
+.cluster__crop-fallback {
+  display: block;
+  padding: var(--uiai-space-3);
+  font: var(--uiai-font-caption);
+}
+
+.signal-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uiai-space-2);
+  margin-bottom: var(--uiai-space-3);
+}
+
+.signal {
+  padding: 2px var(--uiai-space-2);
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-3);
+  border: 1px solid var(--uiai-border);
+  border-radius: var(--uiai-radius-xs);
+}
+
+.signal--on {
+  color: var(--uiai-primary);
+  border-color: var(--uiai-border-soft);
+  background: var(--uiai-primary-subtle);
+}
+
+.kv {
+  margin: 0 0 var(--uiai-space-3);
+}
+
+.kv dt {
+  font: var(--uiai-font-caption);
+  font-weight: 600;
+  color: var(--uiai-text-2);
+}
+
+.kv dd {
+  margin: var(--uiai-space-1) 0 var(--uiai-space-2);
+  font: var(--uiai-font-body);
+  color: var(--uiai-text);
+  word-break: break-all;
+}
+
+.mismatch-table {
+  margin-bottom: var(--uiai-space-3);
+}
+
+.evidence-collapse {
+  margin-top: var(--uiai-space-4);
 }
 
 .evidence {
