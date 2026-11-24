@@ -206,9 +206,18 @@ req#3 承接方案：[UI 承接设计](../design/req-03-ui-continuation.md)。�
 1. **删除测试库/目录前先关闭连接**：Python 使用 `with sqlite3.connect(...)` 或显式 `con.close()`；Windows 上未关闭的句柄会让目录与文件“删不掉”，此时应查自身进程的句柄而不是猜服务占用。
 2. **禁止用 `taskkill /T` 处理 `tsx` 进程链**；必须终止时用 `taskkill /PID <pid>`（不带 `/T`）并先完成本节四步核对。
 3. **终止前核 `CommandLine`**：包含 `DATA_DIR=./data` 或 `PORT=18001` 的进程一律不得操作；搞不清归属就先报备。
-4. **PID 双写**：记录须同时写父 PID（`tsx`/`node` 宿主）与监听子 PID（`netstat` LISTENING）并注明角色。当前事实（2026-11-24 由架构师按授权以脱离会话方式重启后）：父（`node.exe` 宿主）`119928` / 监听子 `119048`；此前记录的三组（父 `110744`/子 `121300`、子 `98456`/父 `116788`、父 `23208`）均已失效，仅作历史留档。
+4. **PID 双写**：记录须同时写父 PID（`tsx`/`node` 宿主）与监听子 PID（`netstat` LISTENING）并注明角色。当前事实见下方“共享实例恢复入口”块的实测值；此前记录的若干组（父 `110744`/子 `121300`、子 `98456`/父 `116788`、父 `119928`/子 `119048`、父 `23208`）均已失效，仅作历史留档。
 5. **重启后回读三项才算恢复**：`/api/health`（`status`/`db`/`ai`）、`/api/projects` 条目数（确认仍读仓内原库）、监听 PID。
-6. **启动方式必须脱离会话**：`terminal(background=True)` 或绑定终端的会话进程会随会话回收而消失——曾据此误判“已恢复”（回读通过后进程随即死亡）。重启须用独立于会话的方式（如 `Start-Process -WindowStyle Hidden` 拉起批处理、或服务/计划任务），并以“启动后 + ≥5 分钟”两次探活作为恢复判据。
+6. **启动方式必须脱离会话**：`terminal(background=True)` 或绑定终端的会话进程会随会话回收而消失——曾据此误判“已恢复”（回读通过后进程随即死亡）。重启须用独立于会话的方式（如 `Start-Process -WindowStyle Hidden` 拉起、或服务/计划任务），并以“启动后 + ≥5 分钟”两次探活作为恢复判据。
+
+**共享实例恢复入口（固定路径，不入 Git）**：
+
+- 启动：`F:\AI\UIInspectorAI\reports\ops\start-backend-18001.ps1`
+  `powershell -NoProfile -ExecutionPolicy Bypass -File "F:\AI\UIInspectorAI\reports\ops\start-backend-18001.ps1"`
+- 停止：`F:\AI\UIInspectorAI\reports\ops\stop-backend-18001.ps1`（读监听子 PID 后连带其父，逐条 `Stop-Process`，先打印将要停止的父子 PID）
+- 脚本内容要点：`PORT=18001`、`HOST=127.0.0.1`、`DATA_DIR=./data`、`STORAGE_DIR=./storage`、`AI_ENABLED=true`、`AI_PROVIDER=deepseek`；`CONFIG_SECRET` 与 `AI_API_KEY` 来自仓根 `.env`（脚本不写死凭据）；工作目录固定仓库根；stdout 追加 `logs-18001-restart.log`、stderr 写 `logs-18001-restart.err.log`。
+- **此入口仅用于共享实例 18001，不得复用于隔离实例**；隔离实例由发起任务用自有端口与自有数据目录启动。
+- 2026-11-24 实测：用该入口停止旧进程（child/parent 打印并 `FREED`）→ 启动 → 回读 `status=ok`、`db=true`、`projects=5`、监听子 PID 变化，确认入口可用。当前 PID 双写：父 `4884`（`node.exe` 宿主）/ 监听子 `90392`；启动链 `cmd.exe`(`120472`) → `node.exe`(`4884`) → `node.exe`(`90392`)。**不用批处理 `.cmd` 作入口**：`start /b` 拉起的子进程会随其宿主 cmd 退出而终止，实测曾导致“启动无报错但端口未监听”。
 
 **已知缺口：无存活监控（不引入自动重启）**。共享实例目前没有 watchdog 或自动拉起，进程死亡不会自愈。处置口径：
 
