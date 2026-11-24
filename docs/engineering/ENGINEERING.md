@@ -219,7 +219,7 @@ req#3 承接方案：[UI 承接设计](../design/req-03-ui-continuation.md)。�
   - 2026-11-24 门禁实测：伪实例（另一端口上的非本仓进程）→ 打印双方 `CommandLine`、输出 `REFUSE: not the shared instance`、`exit 1`、进程未被终止；正常实例 → health 探针通过、`child/parent` 打印、`FREED`。
 - 脚本内容要点：`PORT=18001`、`HOST=127.0.0.1`、`DATA_DIR=./data`、`STORAGE_DIR=./storage`、`AI_ENABLED=true`、`AI_PROVIDER=deepseek`；`CONFIG_SECRET` 与 `AI_API_KEY` 来自仓根 `.env`（脚本不写死凭据）；工作目录固定仓库根；stdout 追加 `logs-18001-restart.log`、stderr 写 `logs-18001-restart.err.log`。
 - **此入口仅用于共享实例 18001，不得复用于隔离实例**；隔离实例由发起任务用自有端口与自有数据目录启动。
-- 2026-11-24 实测：用该入口停止旧进程（child/parent 打印并 `FREED`）→ 启动 → 回读 `status=ok`、`db=true`、`projects=5`、监听子 PID 变化，确认入口可用。当前 PID 双写：父 `36528`（`node.exe` 宿主）/ 监听子 `112216`。**不用批处理 `.cmd` 作入口**：`start /b` 拉起的子进程会随其宿主 cmd 退出而终止，实测曾导致“启动无报错但端口未监听”。
+- 2026-11-24 实测（两次探活均达标）：用该入口停止旧进程（`child=90392 parent=4884` → `FREED`）→ 启动 → **快照 1（11:18:44）** `uptimeSec=45`、`status=ok`、`db=true`；**快照 2（11:24:14）** `uptimeSec=375`、`status=ok`、`db=true`、`ai=deepseek`、`projects=5`、**监听子 PID 始终为 `112216` 未变** → 判定脱离会话且持续存活 ≥6 分钟。当前 PID 双写：父 `36528`（`node.exe` 宿主）/ 监听子 `112216`。**不用批处理 `.cmd` 作入口**：`start /b` 拉起的子进程会随其宿主 cmd 退出而终止，实测曾导致“启动无报错但端口未监听”。
 
 **已知缺口：无存活监控（不引入自动重启）**。共享实例目前没有 watchdog 或自动拉起，进程死亡不会自愈。处置口径：
 
