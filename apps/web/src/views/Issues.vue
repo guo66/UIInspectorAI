@@ -73,7 +73,8 @@
         </el-table-column>
         <el-table-column label="操作" :width="compact ? 80 : 88" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDetail(row)">查看</el-button>
+            <!-- 行本身可点开抽屉；按钮阻止冒泡，避免按钮点击同时触发 row-click 造成重复请求 -->
+            <el-button link type="primary" @click.stop="openDetail(row)">查看</el-button>
           </template>
         </el-table-column>
         <template #empty>

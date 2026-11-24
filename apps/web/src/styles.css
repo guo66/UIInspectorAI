@@ -1025,3 +1025,174 @@ a:hover {
     justify-content: flex-end;
   }
 }
+
+/* ============ 详情与报告组（R3：巡检详情 / 巡检报告 / 报告列表） ============
+   摘要条为「一张卡片内分格」，非四张独立卡片；报告页为文档式 8+4 栅格。 */
+
+/* 页头返回按钮与标题同行 */
+.page-header--with-back {
+  align-items: center;
+}
+
+.page-head-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--uiai-space-3);
+  min-width: 0;
+}
+
+.page-back {
+  flex: none;
+  margin-top: var(--uiai-space-1);
+}
+
+/* 摘要条：一张卡片，四格等分，格间 1px 分隔 */
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--uiai-surface);
+  border: 1px solid var(--uiai-border);
+  border-radius: var(--uiai-radius-md);
+  box-shadow: var(--uiai-shadow-sm);
+  overflow: hidden;
+}
+
+.summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uiai-space-1);
+  min-width: 0;
+  padding: var(--uiai-space-4) var(--uiai-space-5);
+  border-left: 1px solid var(--uiai-border-soft);
+}
+
+.summary-cell:first-child {
+  border-left: 0;
+}
+
+.summary-label {
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-3);
+}
+
+.summary-value {
+  font: 600 20px / 28px var(--uiai-font-family);
+  color: var(--uiai-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 报告页栅格：正文 8 列 + 右栏 4 列 */
+.report-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--uiai-space-5);
+  align-items: start;
+}
+
+.report-main {
+  grid-column: span 8;
+  display: flex;
+  flex-direction: column;
+  gap: var(--uiai-space-5);
+  min-width: 0;
+}
+
+.report-aside {
+  grid-column: span 4;
+  display: flex;
+  flex-direction: column;
+  gap: var(--uiai-space-5);
+  min-width: 0;
+}
+
+/* 分节标题：16px 主标题 + 13px 计数说明 */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--uiai-space-3);
+  padding: var(--uiai-space-5) var(--uiai-space-5) 0;
+}
+
+.section-head__title {
+  margin: 0;
+  font: var(--uiai-font-title);
+  color: var(--uiai-text);
+}
+
+.section-head__meta {
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 列表型定义（右栏信息组） */
+.meta-list {
+  margin: 0;
+  padding: var(--uiai-space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--uiai-space-2);
+}
+
+.meta-list__row {
+  display: flex;
+  gap: var(--uiai-space-3);
+  font: var(--uiai-font-caption);
+}
+
+.meta-list__key {
+  flex: none;
+  width: 5em;
+  color: var(--uiai-text-3);
+}
+
+.meta-list__value {
+  color: var(--uiai-text);
+  min-width: 0;
+  word-break: break-all;
+}
+
+/* 严重度分组标题 */
+.severity-group + .severity-group {
+  margin-top: var(--uiai-space-4);
+}
+
+.severity-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--uiai-space-2);
+  padding: var(--uiai-space-2) var(--uiai-space-5);
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-2);
+  font-weight: 600;
+}
+
+@media (max-width: 1199px) {
+  .report-main,
+  .report-aside {
+    grid-column: span 12;
+  }
+}
+
+@media (max-width: 767px) {
+  /* 窄屏页头：返回与标题占一行，主操作换到下一行左对齐，避免与副标题抢宽度 */
+  .page-header--with-back {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--uiai-space-3);
+  }
+
+  .summary-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .summary-cell {
+    border-left: 0;
+    border-top: 1px solid var(--uiai-border-soft);
+    padding: var(--uiai-space-3) var(--uiai-space-4);
+  }
+
+  .summary-cell:first-child {
+    border-top: 0;
+  }
+}

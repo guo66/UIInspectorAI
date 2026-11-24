@@ -10,6 +10,7 @@
 //   ⑥ 弹窗两段结构、抽屉三段结构与宽度（720px，窄屏近全屏），异常列表行点击可打开抽屉；
 //   ⑦ 标签口径：严重度与状态标签一律浅底深字，底色/文字/边框必须等于对应语义令牌，
 //      防止 effect="dark" 的实底反白回潮（req#3 第 8 条）；
+//   ⑨ 详情·报告组结构：摘要条为单卡片 4 格、报告页 8+4 栅格、分节标题 16px 带计数说明；
 //   ⑧ 控件高度：实体按钮/输入/选择器 ≥40px，390 档 ≥44px。
 // 退出码：0 全部通过；1 参数缺失或存在不通过项。
 import { chromium } from 'playwright';
@@ -39,10 +40,11 @@ const ROUTES = [
   { path: '/', name: '概览', parent: null, titleStrict: true },
   { path: '/projects', name: '项目管理', parent: null, titleStrict: true },
   { path: '/inspections', name: '巡检任务', parent: null, titleStrict: true },
-  { path: `/inspections/${inspectionId}`, name: '巡检结果', parent: '巡检任务', titleStrict: false },
+  { path: `/inspections/${inspectionId}`, name: '巡检结果', parent: '巡检任务', titleStrict: true },
   { path: '/issues', name: '异常列表', parent: null, titleStrict: true },
-  { path: '/reports', name: '巡检报告', parent: null, titleStrict: false },
-  { path: `/reports/${inspectionId}`, name: '巡检报告', parent: '报告列表', titleStrict: false },
+  // 报告列表与报告详情必须区分标题：列表为「报告列表」，详情为「巡检报告」（设计 §5.1 裁定）
+  { path: '/reports', name: '报告列表', parent: null, titleStrict: true },
+  { path: `/reports/${inspectionId}`, name: '巡检报告', parent: '报告列表', titleStrict: true },
 ];
 
 const LIST_PAGES = [
@@ -576,7 +578,23 @@ console.log('\n[check-ui-rules] ⑥ 弹窗两段结构与抽屉三段结构');
           };
         });
       });
+      // 按钮入口：@click.stop 后不应再叠加 row-click，详情请求应为 1 次
+      let buttonHits = 0;
+      await withPage(width, height, async (page) => {
+        page.on('request', (request) => {
+          if (/\/api\/issues\/[0-9a-f-]{8,}/.test(request.url())) buttonHits += 1;
+        });
+        await goto(page, '/issues');
+        const btn = page.locator('.issues-table .el-table__body .el-table__row').first().locator('.el-button');
+        if ((await btn.count()) > 0) {
+          buttonHits = 0;
+          await btn.click();
+          await page.waitForSelector('.el-drawer .drawer-section', { timeout: 6000 }).catch(() => {});
+          await page.waitForTimeout(600);
+        }
+      });
       check(rowClick.hasRow, `${width} 档异常列表有数据行可供点击`);
+      check(buttonHits === 1, `${width} 档「查看」按钮只发 1 次详情请求（实测 ${buttonHits} 次，M1 回归）`);
       check(rowClick.opened, `${width} 档点击首行打开抽屉（实测抽屉宽度 ${rowClick.width}px）`);
       check(rowClick.sections === 3, `${width} 档行点击打开的抽屉仍为三段（实测 ${rowClick.sections} 段）`);
     }
@@ -631,7 +649,8 @@ for (const path of ['/inspections', '/issues', `/reports/${inspectionId}`]) {
       const tokens = {};
       for (const family of families) {
         tokens[family] = {
-          bg: probeValue(`--uiai-${family}-bg`, 'backgroundColor'),
+          // primary 没有独立 -bg 令牌（实现用主色浅底 + border-soft），不能按 --uiai-<family>-bg 取
+          bg: probeValue(family === 'primary' ? '--uiai-primary-subtle' : `--uiai-${family}-bg`, 'backgroundColor'),
           fg: probeValue(`--uiai-${family}`, 'color'),
           border: probeValue(
             family === 'primary' ? '--uiai-border-soft' : `--uiai-${family}-border`,
@@ -663,6 +682,91 @@ for (const path of ['/inspections', '/issues', `/reports/${inspectionId}`]) {
       mismatched.length > 0 ? `：${mismatched.slice(0, 3).join(' | ')}` : ''
     }）`,
   );
+}
+
+console.log('\n[check-ui-rules] ⑨ 详情·报告组结构（摘要条 / 8+4 栅格 / 分节标题 / 报告列表列）');
+{
+  let detail;
+  await withPage(1440, 900, async (page) => {
+    await goto(page, `/inspections/${inspectionId}`);
+    await page.waitForSelector('.summary-strip', { timeout: 8000 }).catch(() => {});
+    detail = await page.evaluate(() => {
+      const strip = document.querySelector('.summary-strip');
+      const cells = [...document.querySelectorAll('.summary-strip .summary-cell')];
+      const style = strip ? getComputedStyle(strip) : null;
+      return {
+        stripFound: Boolean(strip),
+        cells: cells.length,
+        containerBordered: Boolean(style && style.borderTopWidth !== '0px' && style.borderRadius !== '0px'),
+        cardsInside: document.querySelectorAll('.summary-strip .card, .summary-strip .el-card').length,
+        tableRows: document.querySelectorAll('.el-table__body .el-table__row').length,
+      };
+    });
+  });
+  check(detail.stripFound, '/inspections/:id 存在摘要条（.summary-strip）');
+  check(detail.cells === 4, `/inspections/:id 摘要条为 4 格（实测 ${detail.cells}）`);
+  check(detail.containerBordered, '/inspections/:id 摘要条为单容器（自身带边框与圆角）');
+  check(detail.cardsInside === 0, `/inspections/:id 摘要条内无独立卡片（实测 ${detail.cardsInside} 个）`);
+  check(detail.tableRows > 0, `/inspections/:id 页面结果表有数据行（实测 ${detail.tableRows}）`);
+}
+{
+  let reportFacts;
+  await withPage(1440, 900, async (page) => {
+    await goto(page, `/reports/${inspectionId}`);
+    await page.waitForSelector('.report-grid', { timeout: 8000 }).catch(() => {});
+    reportFacts = await page.evaluate(() => {
+      const main = document.querySelector('.report-main');
+      const aside = document.querySelector('.report-aside');
+      const titles = [...document.querySelectorAll('.section-head__title')];
+      const metas = [...document.querySelectorAll('.section-head__meta')];
+      const box = (el) => (el ? el.getBoundingClientRect().width : 0);
+      return {
+        gridFound: Boolean(document.querySelector('.report-grid')),
+        mainWidth: Math.round(box(main)),
+        asideWidth: Math.round(box(aside)),
+        titleSizes: titles.map((el) => getComputedStyle(el).fontSize),
+        titleTexts: titles.map((el) => el.textContent.trim()),
+        metaSizes: metas.map((el) => getComputedStyle(el).fontSize),
+        metaCount: metas.length,
+      };
+    });
+  });
+  const ratio = reportFacts.asideWidth > 0 ? reportFacts.mainWidth / reportFacts.asideWidth : 0;
+  check(reportFacts.gridFound, '/reports/:id 存在文档式栅格（.report-grid）');
+  check(
+    ratio > 1.7 && ratio < 2.3,
+    `/reports/:id 正文与右栏约 8:4（实测 ${reportFacts.mainWidth}px : ${reportFacts.asideWidth}px，比值 ${ratio.toFixed(2)}）`,
+  );
+  check(
+    reportFacts.titleSizes.length >= 4 && reportFacts.titleSizes.every((size) => size === '16px'),
+    `/reports/:id 分节标题 16px（共 ${reportFacts.titleSizes.length} 个）`,
+  );
+  check(
+    reportFacts.metaCount >= 4 && reportFacts.metaSizes.every((size) => size === '13px'),
+    `/reports/:id 分节计数说明 13px（共 ${reportFacts.metaCount} 个）`,
+  );
+  check(
+    ['页面巡检结果', '异常清单', 'AI 诊断', '附录 · 统计'].every((name) => reportFacts.titleTexts.includes(name)),
+    `/reports/:id 分节为「${reportFacts.titleTexts.join(' / ')}」`,
+  );
+}
+{
+  let listFacts;
+  const errors = await withPage(1440, 900, async (page) => {
+    await goto(page, '/reports');
+    listFacts = await page.evaluate(() => ({
+      headers: [...document.querySelectorAll('.el-table__header th .cell')].map((el) => el.textContent.trim()),
+      toolbar: Boolean(document.querySelector('.card .table-toolbar')),
+    }));
+  });
+  check(
+    ['项目', '状态', '页面通过率', '异常', '高危', '开始时间', '生成时间', '操作'].every((name) =>
+      listFacts.headers.includes(name),
+    ),
+    `/reports 表格列含 ${listFacts.headers.join(' / ')}`,
+  );
+  check(listFacts.toolbar, '/reports 工具条位于表格卡片首行');
+  check(errors.length === 0, `/reports 1440 档零 console error（实测 ${errors.length}）`);
 }
 
 console.log('\n[check-ui-rules] ⑧ 控件高度（按钮 / 选择器 / 弹窗内输入）');
