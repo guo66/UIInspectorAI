@@ -542,8 +542,11 @@ console.log('\n[check-ui-rules] ⑥ 弹窗两段结构与抽屉三段结构');
     });
   });
   check(
-    dialog.sections >= 2 && dialog.titles.some((title) => title.text.includes('基础信息')) && dialog.titles.some((title) => title.text.includes('巡检增强')),
-    `项目弹窗分段含「基础信息」「巡检增强」（实测 ${dialog.sections} 段：${dialog.titles.map((title) => title.text).join(' / ')}）`,
+    dialog.sections >= 3 &&
+      dialog.titles.some((title) => title.text.includes('基础信息')) &&
+      dialog.titles.some((title) => title.text.includes('登录配置')) &&
+      dialog.titles.some((title) => title.text.includes('巡检增强')),
+    `项目弹窗分段含「基础信息」「登录配置」「巡检增强」（实测 ${dialog.sections} 段：${dialog.titles.map((title) => title.text).join(' / ')}）`,
   );
   check(
     dialog.titles.every((title) => title.fontSize === '16px'),
