@@ -392,4 +392,7 @@ if (invalidRounds.length > 0) {
     + '按门槛不得声称签名一致，需重跑或按无效轮登记。');
 }
 console.log(`\n===== ${ok ? '聚合通过' : '聚合未通过'} =====`);
-process.exit(ok ? 0 : 1);
+// 末行必须用 exitCode 让事件循环自然收尾：直接 process.exit() 在“存在无效轮/阻断轮”的
+// 退出路径上会与仍在刷新 stdout 的 libuv 句柄竞争，Windows 下触发
+// `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`，退出码变成 127/9 而非 1。
+process.exitCode = ok ? 0 : 1;
