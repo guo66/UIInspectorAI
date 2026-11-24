@@ -187,6 +187,40 @@
 - 探活记录（如实）：R1 首次即 200（25ms）；**R2/R3 首次探活失败、1.5s 后重试成功（200，3ms/2ms）**，`attempts=1/2/2`，靶站三次均首跳 200。R2/R3 的签名因此依赖探活重试；首跳错误码在原 JSON 中未保留（旧 `probe()` 成功即返回、丢弃首跳信息），脚本已改为返回 `attemptLog` 全量，重跑会记录首跳错误码与耗时。
 - 环境准备：终跑前后端以新数据目录重启（`DATA_DIR` 指向隔离目录），未观察到进程退出或端口占用；靶站以同实例重载 `seed/mock-site/server.mjs` 以服务新增 `/p5` 页。
 
+### A7.5 阶段 B 终验（2026-11-24，dev-04）
+
+端点 `ea45fab`（开工快照）。隔离环境：后端 `18071` + 靶站 `18073` + 仓外 `DATA_DIR`/`STORAGE_DIR`（`…\test-data/req1-t8-stageB`），
+`AI_ENABLED=true` + `AI_PROVIDER=mock`（mock 提供方，无外发），`CONFIG_SECRET` 复用仓根 `.env`；开工前 `sqlite3 .backup` 在线备库（282,624 B）。
+**未使用 18001**（该实例 AI 为 deepseek），未启停 18000/18003。
+
+| 套件 | 断言 | R1 | R2 | R3 | 口径 |
+| --- | --- | --- | --- | --- | --- |
+| `smoke-stage1`（需 `SMOKE_DB_FILE` 指向隔离库） | 22 | 22/22 | 22/22 | 22/22 | 三轮一致 |
+| `smoke-stage2` | 26 | 26/26 | 26/26 | 26/26 | 同上 |
+| `smoke-stage3` | 24 | 24/24 | 24/24 | 24/24 | 7 类缺陷仍 7/7 |
+| `smoke-stage4`（mock AI） | 15 | 15/15 | 15/15 | 15/15 | 同上 |
+| `smoke-stage5` | 21 | 21/21 | 21/21 | 21/21 | 同上 |
+| 视觉 R9（`smoke-req1 --suites visual`） | 40 | 40/40 | 40/40 | 40/40 | **有效轮 3/3，三 轮签名一致** |
+| 接口 R11（`--suites api`） | 32 | 32/32 | 32/32 | 32/32 | 与 click 同批，**有效轮 3/3** |
+| 点击 R10（`--suites click`） | 36 | 36/36 | 36/36 | 36/36 | 同上 |
+| 表单 R12（`--suites submit`） | 49 | 49/49 | 49/49 | 49/49 | 3 轮由 `--rounds 2` + `--rounds 1` 两段合计 |
+| `stability-3x` | 12 | 12/12 | 12/12 | 12/12 | 每次 86~87s，三轮签名一致 |
+
+- 四套件每轮合计 **157/157**；`invalidRounds=0`、`blockedRounds=0`、`exit 3`=0。
+- **门槛实测（M3）**：`submit --rounds 2` 原样输出 `签名一致：不适用（有效轮 <3，未达签名可比轮数门槛）` 与
+  `签名判定：有效轮 2（<3），签名未取到` —— 有效轮 <3 时不再出现裸的「是/否」。
+- **1s 整轮失败（`status=failed` + 0 页）未复现**：本阶段 `smoke-visual` 6 轮全 40/40，后端日志 `status:"failed"`=0、`status:"partial"`=0（巡检 33 次均 success）。
+  无现场样本，**不作任何定性**；取证通道（后端日志 + `GET /api/inspections/<id>` 全量 JSON + `invalidRounds[]` 与 `roundN.log`）已就绪，复现即落盘。
+- **R3 基线覆盖取证（产品层已排除覆盖失效）**：受控复现中 `POST /api/projects/:id/baselines` 返回 200、`source=manual`、
+  `visual_baselines.updated_at` 由 `02:02:25.853Z` 变为 `02:02:44.760Z`、覆盖后首轮 `status=compared` **`diffPixels=0`**；
+  即“覆盖未生效”未被证实。脚本中出现的 `diffPixels=92745` 更可能为脚本时序（覆盖所用 `pageResultId` 与随后巡检所处变体/轮次错位），
+  **类别未定性**，不得写成产品缺陷或“已修复”。
+- **七视图前端回归**：隔离前端 `18100`（`UI_API_TARGET=18071`，未用 ui-01 的 18000），`overview/projects/inspections/inspection-detail/issues/report/report-list` × 1440/768/390
+  = **21 张截图，`consoleErrors` 全部为空（21/21）**，`bodyScrollWidth` 无超宽（0/21）。只补「三视口 + console 零错」缺口，视觉验收仍引用 #6/#11。
+- 证据：`reports/tests/req-1-t8-final/stageB-visual-3r.json`、`stageB-api-click-3r.json`、`stageB-submit-r12.json`、`stageB-submit-r3.json`、
+  `stageB-ui-7views/`（21 PNG）、`STAGE-B-dev04.md`（全过程记录）。
+- 未执行/未验证：1s 失败无现场样本；R3 脚本时序未定位；真实系统未纳入（沿用 A7.3 第 4 条）；前端只验默认态（场景态引用 #6）。
+
 ---
 
 ## B. MVP 总验收（12 项）
