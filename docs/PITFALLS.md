@@ -7,9 +7,27 @@
 - 现象：登录后仍停留在 `/login`，巡检报未登录或采集到登录页内容。
 - 复现条件：被巡检系统采用“账号密码 → 选择机构 → 确认”的多步登录。
 - 根因：登录流程包含后续点击步骤，提交表单后页面地址不变，按地址判断会误判失败。
-- 修复：在项目 `loginConfig` 中增加 `postLoginClicks`（最多 5 步，按顺序点击），并用 `successSelector` 判定登录完成。
+- 修复：项目「登录配置」新增用户可见的 `orgName`（机构名称）与 `successText`（登录成功文字），登录器按文字选中机构并自动点确认，再用成功文字判定；需要额外点击时仍可用 `postLoginClicks`（工程师选项，最多 5 步）。
 - 验证：真实内网系统（心吉康平台）实测通过；配置示例见 [项目说明](../README.md#接入真实系统已实测心吉康平台)。
-- 参考：`apps/server/src/modules/inspector/login.ts`。
+- 参考：`apps/server/src/modules/inspector/login.ts`、`apps/web/src/views/ProjectEdit.vue`、`packages/shared/src/schema.ts`。
+
+## 真实系统登录页字段不是 #username
+
+- 现象：真实业务系统点「自动发现页面」报 `page.waitForSelector: Timeout 15000ms exceeded ... waiting for locator('#username')`。
+- 复现条件：登录页账号框用 `#mobile`（Ant Design）等非默认 id，项目未配置 `loginConfig`。
+- 根因：登录器把默认 `#username` 当硬编码，未命中即超时；项目配置页也没有配置选择器的入口。
+- 修复：登录字段改为“配置优先 + 通用候选自动识别”（id / name / placeholder / 按钮文案），并在项目编辑页「登录配置」暴露选择器与登录后点击；多步登录未配置时返回可操作提示而不是原始超时。
+- 验证：心吉康平台实测：自动识别 `#mobile` 后停在选择机构页并提示配置；配置 `#mobile` / `#password` / `button.ant-btn-primary` + 机构与确认两步 + `text=工作台` 后「自动发现页面」生成 9 页草稿，demo 靶站 11/11 冒烟通过。
+- 参考：`apps/server/src/modules/inspector/login.ts`、`apps/web/src/views/ProjectEdit.vue`。
+
+## 访问地址填成登录地址时发现只扫到登录页
+
+- 现象：点「发现页面」登录成功，但只返回 `"/"`（或 `"/#/login"`）且 `menuClicks=0`。
+- 复现条件：项目「访问地址」填了带 `/login` 的登录页地址，页面发现按 `baseUrl + 路由` 落到登录页。
+- 根因：发现入口固定用 `baseUrl` 拼首个路由，未识别该地址会退回登录页。
+- 修复：发现入口先探测页面是否有可见密码框，是则改用登录后的落地页 URL 作为扫描入口，并在每轮菜单点击后回到该入口。
+- 验证：心吉康平台实测修复后展开 15 个菜单、生成 9 页草稿；demo 靶站发现冒烟 11/11 通过。
+- 参考：`apps/server/src/modules/plan/discover.ts`。
 
 ## hash 路由页面的路径恒为同一段
 

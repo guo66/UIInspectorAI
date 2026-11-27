@@ -99,6 +99,43 @@ export function buildPlanPages(
   return pages;
 }
 
+function clonePage(page: PlanPage): PlanPage {
+  return {
+    ...page,
+    steps: page.steps.map((step) => ({ ...step })),
+    states: page.states.map((state) => ({ ...state, steps: state.steps.map((step) => ({ ...step })) })),
+  };
+}
+
+function rewriteSteps(steps: InteractionStep[] | undefined, routePath: string): InteractionStep[] {
+  return (steps ?? []).slice(0, 5).map((step) => ({ ...step, routePath }));
+}
+
+function rewriteStates(states: PlanPage['states'] | undefined, routePath: string): PlanPage['states'] {
+  return (states ?? []).slice(0, 40).map((state) => ({ ...state, steps: rewriteSteps(state.steps, routePath) }));
+}
+
+/** 方案级约束：步骤总量上限 + 提交步骤必须显式开启写操作 */
+function assertPlanLimits(pages: PlanPage[], submitEnabled: boolean): void {
+  const totalSteps = pages.reduce(
+    (sum, page) => sum + page.steps.length + page.states.reduce((count, state) => count + state.steps.length, 0),
+    0,
+  );
+  if (totalSteps > 80) throw badRequest('交互步骤总数不能超过 80');
+  const hasSubmit = pages.some((page) =>
+    [...page.steps, ...page.states.flatMap((state) => state.steps)].some((step) => step.type === 'submit'),
+  );
+  if (!submitEnabled && hasSubmit) throw badRequest('存在提交步骤时必须开启允许提交');
+}
+
+/** 页面 ID 冲突时追加序号，保证同一方案内唯一 */
+function uniquePageId(base: string, used: Set<string>): string {
+  let id = base;
+  let suffix = 1;
+  while (used.has(id)) id = `${base}-${suffix++}`;
+  return id;
+}
+
 export function listPlans(projectId: string): InspectionPlanDto[] {
   const rows = getDb()
     .prepare('SELECT * FROM inspection_plans WHERE project_id = ? ORDER BY revision DESC')
@@ -122,6 +159,22 @@ export function getActivePlan(projectId: string): InspectionPlanDto | null {
     )
     .get(projectId) as PlanRow | undefined;
   return row ? toDto(row) : null;
+}
+
+/** 编辑入口：返回可编辑草稿；没有草稿时从当前执行方案复制一份 */
+export function ensureDraftPlan(
+  projectId: string,
+  routes: readonly RouteConfig[],
+  interactionConfig?: InteractionConfig | null,
+): InspectionPlanDto {
+  const draft = listPlans(projectId).find((plan) => plan.status === 'draft');
+  if (draft) return draft;
+  const active = ensureActivePlan(projectId, routes, interactionConfig);
+  return createPlan(projectId, active.plan.pages.map(clonePage), {
+    createdBy: 'human',
+    source: 'manual',
+    submitEnabled: active.plan.submitEnabled,
+  });
 }
 
 export function createPlan(
@@ -196,6 +249,15 @@ export interface DraftPageInput {
   states?: PlanPage['states'];
 }
 
+export interface ReplacePageInput {
+  id?: string;
+  name: string;
+  path: string;
+  enabled: boolean;
+  steps?: InteractionStep[];
+  states?: PlanPage['states'];
+}
+
 /** 只允许编辑草稿：页面身份/path 不变，可改名、启停、编辑步骤与状态 */
 export function updateDraftPlan(
   projectId: string,
@@ -211,31 +273,75 @@ export function updateDraftPlan(
   const merged = plan.plan.pages.map((page) => {
     const input = byId.get(page.id);
     if (!input) return page;
-    const steps = input.steps === undefined
-      ? page.steps
-      : input.steps.slice(0, 5).map((step) => ({ ...step, routePath: page.path }));
-    const states = input.states === undefined
-      ? page.states
-      : input.states.slice(0, 40).map((state) => ({
-          ...state,
-          steps: state.steps.slice(0, 5).map((step) => ({ ...step, routePath: page.path })),
-        }));
-    return { ...page, name: input.name, enabled: input.enabled, steps, states };
+    return {
+      ...page,
+      name: input.name,
+      enabled: input.enabled,
+      steps: input.steps === undefined ? page.steps : rewriteSteps(input.steps, page.path),
+      states: input.states === undefined ? page.states : rewriteStates(input.states, page.path),
+    };
   });
 
   const nextSubmit = submitEnabled ?? plan.plan.submitEnabled;
-  const totalSteps = merged.reduce(
-    (sum, page) => sum + page.steps.length + page.states.reduce((count, state) => count + state.steps.length, 0),
-    0,
-  );
-  if (totalSteps > 80) throw badRequest('交互步骤总数不能超过 40');
-  if (!nextSubmit && merged.some((page) => [...page.steps, ...page.states.flatMap((state) => state.steps)].some((step) => step.type === 'submit'))) {
-    throw badRequest('存在提交步骤时必须开启允许提交');
-  }
+  assertPlanLimits(merged, nextSubmit);
 
   getDb()
     .prepare('UPDATE inspection_plans SET plan_json = ? WHERE project_id = ? AND id = ?')
     .run(JSON.stringify({ ...plan.plan, submitEnabled: nextSubmit, pages: merged }), projectId, planId);
+  return getPlan(projectId, planId) as InspectionPlanDto;
+}
+
+/**
+ * 整表保存草稿页面：支持手动新增/删除页面。
+ * 旧页面按 id（其次 canonical）匹配以保留已发现的交互，路径变化时同步改写步骤的 routePath。
+ */
+export function replaceDraftPlanPages(
+  projectId: string,
+  planId: string,
+  pages: ReplacePageInput[],
+  submitEnabled?: boolean,
+): InspectionPlanDto {
+  const plan = getPlan(projectId, planId);
+  if (!plan) throw notFound('巡检方案不存在');
+  if (plan.status !== 'draft') throw badRequest('只能编辑草稿方案');
+
+  const previousById = new Map(plan.plan.pages.map((page) => [page.id, page]));
+  const previousByCanonical = new Map(plan.plan.pages.map((page) => [page.canonical, page]));
+  const usedCanonical = new Set<string>();
+  const usedIds = new Set<string>();
+  const next: PlanPage[] = [];
+
+  for (const input of pages.slice(0, 100)) {
+    const canonical = canonicalizePath(input.path);
+    if (usedCanonical.has(canonical)) continue;
+    usedCanonical.add(canonical);
+
+    const previous = input.id ? previousById.get(input.id) : previousByCanonical.get(canonical);
+    const base = buildPlanPages([{ name: input.name, path: input.path }])[0];
+    if (!base) continue;
+    const id = uniquePageId(previous?.id ?? base.id, usedIds);
+    usedIds.add(id);
+
+    next.push({
+      id,
+      name: input.name,
+      path: input.path,
+      canonical,
+      enabled: input.enabled,
+      steps: input.steps === undefined ? rewriteSteps(previous?.steps, input.path) : rewriteSteps(input.steps, input.path),
+      states:
+        input.states === undefined ? rewriteStates(previous?.states, input.path) : rewriteStates(input.states, input.path),
+    });
+  }
+
+  if (next.length === 0) throw badRequest('至少保留一个巡检页面');
+
+  const nextSubmit = submitEnabled ?? plan.plan.submitEnabled;
+  assertPlanLimits(next, nextSubmit);
+
+  getDb()
+    .prepare('UPDATE inspection_plans SET plan_json = ? WHERE project_id = ? AND id = ?')
+    .run(JSON.stringify({ ...plan.plan, submitEnabled: nextSubmit, pages: next }), projectId, planId);
   return getPlan(projectId, planId) as InspectionPlanDto;
 }
 

@@ -21,6 +21,18 @@ const router = createRouter({
           meta: { title: '项目管理' },
         },
         {
+          path: 'projects/new',
+          name: 'project-create',
+          component: () => import('@/views/ProjectEdit.vue'),
+          meta: { title: '新增项目' },
+        },
+        {
+          path: 'projects/:id/edit',
+          name: 'project-edit',
+          component: () => import('@/views/ProjectEdit.vue'),
+          meta: { title: '编辑项目' },
+        },
+        {
           path: 'inspections',
           name: 'inspections',
           component: () => import('@/views/Inspections.vue'),

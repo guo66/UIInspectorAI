@@ -184,6 +184,9 @@ const breadcrumbs = computed<Crumb[]>(() => {
     // 报告详情上方为上级列表页「报告列表」，与本页 h1「巡检报告」区分（设计 §5.1 裁定）
     case 'report':
       return [{ label: '报告列表', to: '/reports' }];
+    case 'project-create':
+    case 'project-edit':
+      return [{ label: '项目管理', to: '/projects' }];
     case 'projects':
     case 'inspections':
     case 'issues':

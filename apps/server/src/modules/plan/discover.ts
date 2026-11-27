@@ -81,6 +81,11 @@ async function readMenuCandidates(page: import('playwright').Page): Promise<Menu
   return (await page.evaluate(MENU_SCRIPT)) as MenuCandidate[];
 }
 
+/** 页面上有可见密码框即视为登录页：用于识别「访问地址填成登录地址」时退回的入口 */
+async function isLoginScreen(page: import('playwright').Page): Promise<boolean> {
+  return page.locator('input[type="password"]').first().isVisible().catch(() => false);
+}
+
 /** 登录并返回可复用的页面；storageState 存在时跳过表单登录 */
 export async function openProjectPage(
   project: ProjectDto,
@@ -125,19 +130,25 @@ export async function discoverProjectPages(input: {
   assertUrlAllowed(seedUrl, '发现入口');
 
   const { context, page } = await openProjectPage(project, storageState);
+  const sessionUrl = page.url();
   try {
-    const gotoSeed = async (): Promise<void> => {
-      await page.goto(seedUrl, {
+    const gotoSeed = async (url: string): Promise<void> => {
+      await page.goto(url, {
         waitUntil: 'domcontentloaded',
         timeout: config.browser.navTimeoutMs,
       });
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(config.browser.settleMs);
     };
-    await gotoSeed();
+    await gotoSeed(seedUrl);
+    // 访问地址被填成登录地址时首页会退回登录页，改用登录后的落地页作为发现入口
+    const seedIsLogin = await isLoginScreen(page);
+    const entryUrl = seedIsLogin ? sessionUrl : seedUrl;
+    if (seedIsLogin) await gotoSeed(entryUrl);
 
     const origin = new URL(project.baseUrl).origin;
-    const candidates: RouteConfig[] = [...project.routes];
+    // 首个配置页其实是登录页时不纳入巡检页面
+    const candidates: RouteConfig[] = seedIsLogin ? project.routes.slice(1) : [...project.routes];
     const seen = new Set(candidates.map((route) => canonicalizePath(route.path)));
     let scanned = 0;
     let menuClicks = 0;
@@ -199,7 +210,7 @@ export async function discoverProjectPages(input: {
 
       if (page.url() !== before) {
         addUrl(page.url(), next.text);
-        await gotoSeed();
+        await gotoSeed(entryUrl);
       }
     }
 

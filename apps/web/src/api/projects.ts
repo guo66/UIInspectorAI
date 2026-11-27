@@ -1,6 +1,7 @@
 import type {
   ApiExpectation,
   InteractionConfig,
+  LoginConfig,
   ProjectDto,
   VisualBaselineDto,
   VisualConfig,
@@ -14,6 +15,8 @@ export interface ProjectPayload {
   loginType: 'form' | 'cookie' | 'none';
   username?: string;
   password?: string;
+  /** 登录页选择器与多步登录；缺省表示沿用服务端存量配置 */
+  loginConfig?: LoginConfig;
   routes: { name: string; path: string }[];
   aiEnabled: boolean;
   /** 巡检增强：交互步骤与提交开关；缺省表示沿用服务端存量配置 */

@@ -196,6 +196,8 @@ export async function discoverInteractions(input: {
   collectStates?: boolean;
   /** AI 交互分析；页面发现关闭以控制时延 */
   useAi?: boolean;
+  /** 只扫描指定页面（页面卡片上的「发现交互」）；默认扫描方案前 5 页 */
+  onlyPath?: string;
 }): Promise<{
   pages: PlanPage[];
   controls: number;
@@ -208,7 +210,7 @@ export async function discoverInteractions(input: {
   aiSelected: number;
   aiError?: string;
 }> {
-  const { project, basePages, storageState, collectStates = true, useAi = true } = input;
+  const { project, basePages, storageState, collectStates = true, useAi = true, onlyPath } = input;
   const origin = new URL(project.baseUrl).origin;
   const pages = basePages.map((page) => ({
     ...page,
@@ -273,8 +275,10 @@ export async function discoverInteractions(input: {
     statesAdded += 1;
   };
 
-  const seeds = pages.filter((page) => !isLoginSeed(page.path)).slice(0, MAX_PAGES);
-  if (seeds.length === 0) throw badRequest('当前方案只有登录页，无法发现交互');
+  const matched = onlyPath ? pages.filter((page) => page.path === onlyPath) : pages;
+  if (onlyPath && matched.length === 0) throw badRequest('未找到该页面，无法发现交互');
+  const seeds = matched.filter((page) => !isLoginSeed(page.path)).slice(0, MAX_PAGES);
+  if (seeds.length === 0) throw badRequest(onlyPath ? '登录页不能发现交互' : '当前方案只有登录页，无法发现交互');
   const queue = seeds.map((page) => ({ page, depth: 0 }));
   let secondaryPages = 0;
 
@@ -435,6 +439,8 @@ export async function discoverInteractions(input: {
         if (after !== before) {
           if (new URL(after).origin !== origin) continue;
           urlChanged += 1;
+          // 单页发现只补交互，不把点击跳转的新页面塞进方案
+          if (onlyPath) continue;
           const name = scenario.name ?? scenario.steps.map((step) => compactText(step.control.text)).join(' → ');
           const newPage = addTarget(after, name);
           if (newPage) {
@@ -614,6 +620,7 @@ export async function discoverInteractions(input: {
                 const postSig = await readSignature(page);
                 if (combinedUrl !== url) {
                   if (new URL(combinedUrl).origin !== origin) continue;
+                  if (onlyPath) continue;
                   const newPage = addTarget(
                     combinedUrl,
                     `${scenario.name ?? scenario.steps.map((s) => compactText(s.control.text)).join(' → ')} → ${choice.name}`,

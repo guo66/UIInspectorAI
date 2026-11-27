@@ -60,6 +60,10 @@ export const LoginConfigSchema = z.object({
   submitSelector: z.string().trim().max(300).optional(),
   successUrlPattern: z.string().trim().max(300).optional(),
   successSelector: z.string().trim().max(300).optional(),
+  /** 登录后需要选择的机构/租户名称（页面可见文字，如“小果子tt机构”） */
+  orgName: z.string().trim().max(120).optional(),
+  /** 登录成功后的页面可见文字（如“工作台”），用于替代选择器判定 */
+  successText: z.string().trim().max(120).optional(),
   /**
    * 登录后置步骤：按顺序点击的选择器（最多 5 步）。
    * 用于"提交账号密码后还要选机构/同意协议/点确认"的两步或多步登录系统。

@@ -62,15 +62,19 @@
 | POST | `/api/projects/:id/inspections` | 发起巡检，202 返回 `inspectionId` |
 | GET | `/api/inspections/:id`、`/progress`、`/report`、`/report/export` | 任务、进度、报告、导出 |
 | GET | `/api/projects/:id/plans`、`/plans/active` | 巡检方案版本历史与当前执行方案（无方案时按 routes 自动生成） |
+| POST | `/api/projects/:id/plans/draft` | 取可编辑草稿；没有草稿时从当前执行方案复制一份（编辑页入口） |
 | POST | `/api/projects/:id/plans/discover` | 按项目登录配置只读扫描首页链接 + 受限菜单点击，生成草稿方案（可带 `storageState`） |
-| POST | `/api/projects/:id/plans/discover-interactions` | 枚举安全按钮：URL 变化并入页面，同 URL 变化记为页面状态（弹窗/Tab/筛选） |
+| POST | `/api/projects/:id/plans/discover-interactions` | 枚举安全按钮：URL 变化并入页面，同 URL 变化记为页面状态（弹窗/Tab/筛选）；可选 `path` 只扫指定页面（页面卡「发现交互」） |
 | POST | `/api/projects/:id/element-candidates` | 返回页面可见的按钮/链接/Tab，供手动添加交互时按名称选择 |
 | PUT | `/api/projects/:id/plans/:planId` | 编辑草稿：改名/启停/页面步骤/提交开关，页面身份与 path 不变 |
+| PUT | `/api/projects/:id/plans/:planId/pages` | 整表保存草稿页面：支持手动新增/删除/改路径，旧页面按 id（其次 canonical）保留已发现交互 |
 | POST | `/api/projects/:id/plans/:planId/activate` | 切换执行方案（旧版本归档） |
 | GET | `/api/issues`、`/api/issues/:id` | 异常列表（按 inspectionId/projectId/severity/type 过滤）与详情 |
 | POST | `/api/issues/:id/diagnose` | 手动重跑 AI 诊断 |
 | GET | `/api/pages/:id` | 页面结果（截图地址、console/network、DOM 摘要） |
 | GET | `/api/files/screenshot/:pageResultId`、`/snapshot/:pageResultId` | 截图与 DOM 快照 |
+
+项目 `loginConfig` 的常用字段为 `orgName`（登录后机构名称）与 `successText`（登录成功文字），按页面可见内容配置；`usernameSelector` / `passwordSelector` / `submitSelector` / `postLoginClicks` / `successSelector` 保留为工程师兜底。
 
 插件通道（P0 已实现；鉴权头 `X-UIAI-EXT-TOKEN`）：
 

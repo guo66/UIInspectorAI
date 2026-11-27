@@ -12,8 +12,10 @@ import {
   createPlan,
   dedupeDraftPlan,
   ensureActivePlan,
+  ensureDraftPlan,
   getPlan,
   listPlans,
+  replaceDraftPlanPages,
   updateDraftPlan,
 } from '../repositories/plans.js';
 import { discoverProjectPages } from '../modules/plan/discover.js';
@@ -22,6 +24,33 @@ import { discoverInteractions } from '../modules/plan/interactionDiscover.js';
 
 const DiscoverBodySchema = z.object({
   storageState: StorageStateSchema.optional(),
+});
+
+const DiscoverInteractionsBodySchema = DiscoverBodySchema.extend({
+  /** 只发现指定页面的交互（页面卡片上的「发现交互」） */
+  path: z.string().trim().min(1).max(500).optional(),
+});
+
+const ReplacePagesBodySchema = z.object({
+  pages: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64).optional(),
+        name: z.string().trim().min(1).max(60),
+        path: z
+          .string()
+          .trim()
+          .min(1)
+          .max(500)
+          .refine((value) => value.startsWith('/') || /^https?:\/\//i.test(value), '页面路径需以 / 开头或为完整 URL'),
+        enabled: z.boolean(),
+        steps: z.array(InteractionStepSchema).max(5).optional(),
+        states: z.array(PlanStateSchema).max(40).optional(),
+      }),
+    )
+    .min(1, '至少保留一个巡检页面')
+    .max(100),
+  submitEnabled: z.boolean().optional(),
 });
 
 const ElementCandidatesBodySchema = z.object({
@@ -55,6 +84,13 @@ export const plansRoutes: FastifyPluginAsync = async (app) => {
     const { id } = request.params as { id: string };
     const project = getProjectOrThrow(parseId(id));
     return ok(ensureActivePlan(project.id, project.routes, project.interactionConfig));
+  });
+
+  /** 编辑入口：返回可编辑草稿，没有草稿时从当前执行方案复制一份 */
+  app.post('/projects/:id/plans/draft', async (request) => {
+    const { id } = request.params as { id: string };
+    const project = getProjectOrThrow(parseId(id));
+    return ok(ensureDraftPlan(project.id, project.routes, project.interactionConfig));
   });
 
   /** 页面发现：同步登录/扫首页链接，生成草稿（不自动激活） */
@@ -105,7 +141,7 @@ export const plansRoutes: FastifyPluginAsync = async (app) => {
   app.post('/projects/:id/plans/discover-interactions', { bodyLimit: 4 * 1024 * 1024 }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const project = getProjectOrThrow(parseId(id));
-    const body = parseWith(DiscoverBodySchema, request.body ?? {});
+    const body = parseWith(DiscoverInteractionsBodySchema, request.body ?? {});
     // 优先在现有草稿上继续补页面，避免覆盖“发现页面”的成果；没有草稿才用当前执行方案
     const draft = listPlans(project.id).find((plan) => plan.status === 'draft') ?? null;
     const basePlan = draft ?? ensureActivePlan(project.id, project.routes, project.interactionConfig);
@@ -113,6 +149,7 @@ export const plansRoutes: FastifyPluginAsync = async (app) => {
       project,
       basePages: basePlan.plan.pages,
       storageState: body.storageState,
+      onlyPath: body.path,
     });
 
     let plan = null;
@@ -154,6 +191,14 @@ export const plansRoutes: FastifyPluginAsync = async (app) => {
     const project = getProjectOrThrow(parseId(id));
     const body = parseWith(UpdatePlanBodySchema, request.body);
     return ok(updateDraftPlan(project.id, parseId(planId), body.pages, body.submitEnabled));
+  });
+
+  /** 整表保存草稿页面：支持手动新增、删除与改路径 */
+  app.put('/projects/:id/plans/:planId/pages', async (request) => {
+    const { id, planId } = request.params as { id: string; planId: string };
+    const project = getProjectOrThrow(parseId(id));
+    const body = parseWith(ReplacePagesBodySchema, request.body);
+    return ok(replaceDraftPlanPages(project.id, parseId(planId), body.pages, body.submitEnabled));
   });
 
   /** 清理草稿重复状态：同步骤签名只留一条，入口状态被子步骤覆盖时删除 */

@@ -7,11 +7,11 @@
 //   ③ 列表页表格规范：表头 44px/13px、行 48px、工具条位于卡片首行且操作右对齐到内容边界；
 //   ④ 响应式：768 隐藏次要列、390 表格在容器内滚动且页面无横向滚动；
 //   ⑤ 三态：空态（含两种空态与清除筛选）、加载骨架、错误重试；
-//   ⑥ 弹窗两段结构、抽屉三段结构与宽度（720px，窄屏近全屏），异常列表行点击可打开抽屉；
+//   ⑥ 项目编辑页模块结构、抽屉三段结构与宽度（720px，窄屏近全屏），异常列表行点击可打开抽屉；
 //   ⑦ 标签口径：严重度与状态标签一律浅底深字，底色/文字/边框必须等于对应语义令牌，
 //      防止 effect="dark" 的实底反白回潮（req#3 第 8 条）；
 //   ⑨ 详情·报告组结构：摘要条为单卡片 4 格、报告页 8+4 栅格、分节标题 16px 带计数说明；
-//   ⑩ 增强配置与证据展示：项目弹窗增强三块与视觉基线表、异常类型筛选 12 项、巡检详情交互日志展开面板；
+//   ⑩ 增强配置与证据展示：项目编辑页高级设置与视觉基线表、异常类型筛选 12 项、巡检详情交互日志展开面板；
 //   ⑪ 侧栏导航项名与页面标题一致：/reports 导航与本页 h1 均为「报告列表」，侧栏不得再出现「巡检报告」；
 //   ⑧ 控件高度：实体按钮/输入/选择器 ≥40px，390 档 ≥44px。
 // 退出码：0 全部通过；1 参数缺失或存在不通过项。
@@ -518,46 +518,43 @@ console.log('\n[check-ui-rules] ⑤ 三态：空态 / 加载骨架 / 错误重�
   check(retried, '点击「重试」重新发起列表请求');
 }
 
-console.log('\n[check-ui-rules] ⑥ 弹窗两段结构与抽屉三段结构');
+console.log('\n[check-ui-rules] ⑥ 项目编辑页模块结构与抽屉三段结构');
 {
-  let dialog;
+  let editor;
   await withPage(1440, 900, async (page) => {
     await goto(page, '/projects');
     await page.locator('.page-header .el-button').first().click();
-    await page.waitForSelector('.el-dialog .form-section', { timeout: 6000 }).catch(() => {});
-    dialog = await page.evaluate(() => {
-      const body = document.querySelector('.el-dialog__body');
-      const sections = [...document.querySelectorAll('.el-dialog .form-section')];
-      const titles = sections.map((section) => {
-        const heading = section.querySelector('.form-section__title');
-        return { text: heading?.textContent?.trim() ?? '', fontSize: heading ? getComputedStyle(heading).fontSize : '' };
-      });
-      const label = document.querySelector('.el-dialog .el-form-item__label');
+    await page.waitForSelector('.module-title', { timeout: 6000 }).catch(() => {});
+    editor = await page.evaluate(() => {
+      const titles = [...document.querySelectorAll('.module-title')].map((el) => ({
+        text: el.textContent?.trim() ?? '',
+        fontSize: getComputedStyle(el).fontSize,
+      }));
+      const label = document.querySelector('.el-form-item__label');
       return {
-        sections: sections.length,
         titles,
         labelWidth: label ? Math.round(label.getBoundingClientRect().width) : null,
-        bodyScrollable: body ? getComputedStyle(body).overflowY : '',
+        hasStickyBar: Boolean(document.querySelector('.edit-bar')),
       };
     });
   });
   check(
-    dialog.sections >= 3 &&
-      dialog.titles.some((title) => title.text.includes('基础信息')) &&
-      dialog.titles.some((title) => title.text.includes('登录配置')) &&
-      dialog.titles.some((title) => title.text.includes('巡检增强')),
-    `项目弹窗分段含「基础信息」「登录配置」「巡检增强」（实测 ${dialog.sections} 段：${dialog.titles.map((title) => title.text).join(' / ')}）`,
+    editor.titles.length >= 4 &&
+      ['基础信息', '登录配置', '巡检页面', '高级设置'].every((name) =>
+        editor.titles.some((title) => title.text.includes(name)),
+      ),
+    `项目编辑页含「基础信息」「登录配置」「巡检页面」「高级设置」模块（实测 ${editor.titles.map((title) => title.text).join(' / ')}）`,
   );
   check(
-    dialog.titles.every((title) => title.fontSize === '16px'),
-    `弹窗段标题 16px（实测 ${dialog.titles.map((title) => title.fontSize).join('/') || '无'}）`,
+    editor.titles.every((title) => title.fontSize === '16px'),
+    `模块标题 16px（实测 ${editor.titles.map((title) => title.fontSize).join('/') || '无'}）`,
   );
   check(
-    dialog.titles.every((title) => title.text.length > 0),
-    `弹窗段标题均有文本（实测「${dialog.titles.map((title) => title.text).join(' / ')}」）`,
+    editor.titles.every((title) => title.text.length > 0),
+    `模块标题均有文本（实测「${editor.titles.map((title) => title.text).join(' / ')}」）`,
   );
-  check(dialog.labelWidth === 110, `弹窗表单标签宽 110px（实测 ${dialog.labelWidth}px）`);
-  check(dialog.bodyScrollable === 'auto', `弹窗正文独立滚动（overflow-y: ${dialog.bodyScrollable}）`);
+  check(editor.labelWidth === 110, `项目编辑页表单标签宽 110px（实测 ${editor.labelWidth}px）`);
+  check(editor.hasStickyBar, '项目编辑页底部有吸附操作条');
 }
 {
   const listResponse = await fetch(`${root}/api/issues?limit=1`).then((res) => res.json()).catch(() => null);
@@ -780,29 +777,24 @@ console.log('\n[check-ui-rules] ⑨ 详情·报告组结构（摘要条 / 8+4 �
   check(errors.length === 0, `/reports 1440 档零 console error（实测 ${errors.length}）`);
 }
 
-console.log('\n[check-ui-rules] ⑧ 控件高度（按钮 / 选择器 / 弹窗内输入）');
+console.log('\n[check-ui-rules] ⑧ 控件高度（按钮 / 选择器 / 项目编辑页输入）');
 for (const [width, height, minSolid, minInput] of [
   [1440, 900, 40, 40],
   [390, 844, 44, 44],
 ]) {
   let shell;
-  let dialogShell = null;
+  let editorShell = null;
   await withPage(width, height, async (page) => {
     await goto(page, '/inspections');
     shell = await readShell(page);
-    await goto(page, '/projects');
-    const trigger = page.locator('.page-header .el-button').first();
-    if ((await trigger.count()) > 0) {
-      await trigger.click();
-      await page.waitForSelector('.el-dialog .el-input__wrapper', { timeout: 6000 }).catch(() => {});
-      await page.waitForTimeout(300);
-      dialogShell = await readShell(page);
-      await page.keyboard.press('Escape');
-    }
+    await goto(page, '/projects/new');
+    await page.waitForSelector('.el-form-item .el-input__wrapper', { timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    editorShell = await readShell(page);
   });
   const buttons = shell.solidButtons;
   const selects = shell.selects;
-  const inputs = dialogShell ? dialogShell.inputs : [];
+  const inputs = editorShell ? editorShell.inputs : [];
   check(
     buttons.length > 0 && buttons.every((value) => value >= minSolid),
     `${width} 档实体按钮高度 ≥${minSolid}px（实测 ${buttons.join('/') || '无'}）`,
@@ -819,38 +811,45 @@ for (const [width, height, minSolid, minInput] of [
 
 console.log('\n[check-ui-rules] ⑩ 增强配置与证据展示（req#1 T7）');
 {
-  let editDialog;
+  let editorInfo;
   const errors = await withPage(1440, 900, async (page) => {
-    await goto(page, '/projects');
-    const editButton = page.locator('.el-table__row .el-button--primary').first();
-    if (await editButton.count()) {
-      await editButton.click();
-    } else {
-      await page.locator('.page-header .el-button').first().click();
-    }
-    await page.waitForSelector('.el-dialog .form-section', { timeout: 6000 }).catch(() => {});
-    await page.waitForTimeout(400);
-    editDialog = await page.evaluate(() => {
-      const text = document.querySelector('.el-dialog__body')?.textContent ?? '';
-      const subtitles = [...document.querySelectorAll('.el-dialog .form-subtitle')].map((el) => el.textContent?.trim() ?? '');
-      const sections = [...document.querySelectorAll('.el-dialog .form-section__title')].map((el) => el.textContent?.trim() ?? '');
-      const baselineTable = Boolean(document.querySelector('.el-dialog .baseline-table'));
-      const submitSwitch = [...document.querySelectorAll('.el-dialog .el-switch')].length;
-      return { text, subtitles, sections, baselineTable, submitSwitch };
+    await goto(page, '/projects/new');
+    await page.waitForSelector('.module-title', { timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    editorInfo = await page.evaluate(() => {
+      const text = document.querySelector('.page')?.textContent ?? '';
+      const subtitles = [...document.querySelectorAll('.form-subtitle')].map((el) => el.textContent?.trim() ?? '');
+      return { text, subtitles, switches: document.querySelectorAll('.el-switch').length };
     });
   });
-  check(errors.length === 0, `项目编辑弹窗 1440 档零 console error（实测 ${errors.length}）`);
+  check(errors.length === 0, `项目编辑页 1440 档零 console error（实测 ${errors.length}）`);
   check(
-    Boolean(editDialog?.sections.includes('巡检增强')),
-    `弹窗含「巡检增强」段（实测：${editDialog?.sections.join(' / ') || '无'}）`,
+    ['接口结构期望', '视觉比对'].every((name) => editorInfo?.subtitles.includes(name)),
+    `高级设置含「接口结构期望」「视觉比对」（实测：${editorInfo?.subtitles.join(' / ') || '无'}）`,
   );
-  check(
-    ['交互巡检', '接口结构期望', '视觉比对'].every((name) => editDialog?.subtitles.includes(name)),
-    `增强段三块标题齐备（实测：${editDialog?.subtitles.join(' / ') || '无'}）`,
-  );
-  check(editDialog?.submitSwitch >= 2, `存在提交开关与视觉开关（实测 ${editDialog?.submitSwitch} 个 switch）`);
-  check(Boolean(editDialog?.baselineTable), `编辑态展示视觉基线表（实测 ${editDialog?.baselineTable ? '有' : '无'}）`);
-  check(Boolean(editDialog?.text.includes('用所选巡检截图覆盖')), '基线区提供「用所选巡检截图覆盖」入口');
+  check(editorInfo?.switches >= 2, `新增页存在 AI 开关与视觉开关（实测 ${editorInfo?.switches} 个 switch）`);
+
+  const projects = await fetch(`${root}/api/projects`).then((res) => res.json()).catch(() => null);
+  const projectId = projects?.data?.[0]?.id;
+  if (!projectId) {
+    console.log('  skip  当前库无项目，跳过编辑态提交开关与视觉基线断言');
+  } else {
+    let editInfo;
+    const editErrors = await withPage(1440, 900, async (page) => {
+      await goto(page, `/projects/${projectId}/edit`);
+      await page.waitForSelector('.module-title', { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(600);
+      editInfo = await page.evaluate(() => ({
+        switches: document.querySelectorAll('.el-switch').length,
+        baselineTable: Boolean(document.querySelector('.baseline-table')),
+        text: document.querySelector('.page')?.textContent ?? '',
+      }));
+    });
+    check(editErrors.length === 0, `项目编辑页（编辑态）零 console error（实测 ${editErrors.length}）`);
+    check(editInfo?.switches >= 3, `编辑态存在页面启停、提交与视觉开关（实测 ${editInfo?.switches} 个 switch）`);
+    check(Boolean(editInfo?.baselineTable), `编辑态展示视觉基线表（实测 ${editInfo?.baselineTable ? '有' : '无'}）`);
+    check(Boolean(editInfo?.text.includes('用所选巡检截图覆盖')), '基线区提供「用所选巡检截图覆盖」入口');
+  }
 }
 {
   let typeOptions = [];
