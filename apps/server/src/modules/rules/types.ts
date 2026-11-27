@@ -5,24 +5,14 @@ import type {
   DomSummary,
   InteractionLog,
   NetworkEntry,
+  OverlapCandidate,
   RawIssue,
   VisualConfig,
   VisualDiffSummary,
 } from '@uiai/shared';
 
-/** 元素遮挡探测结果（由采集器在页面内产出，规则层只消费不采集） */
-export interface OverlapCandidate {
-  selector: string;
-  tag: string;
-  text: string;
-  coveredBy: { selector: string; tag: string; text: string; position: string; zIndex: string };
-  bbox: { x: number; y: number; width: number; height: number };
-  /**
-   * 覆盖者浮层类型：modal / drawer / notification / toast / popover / tooltip / dropdown / sidebar。
-   * 非空表示属于通知弹出类浮层，属预期交互，规则应跳过。
-   */
-  coveringKind?: string | null;
-}
+export type { OverlapCandidate };
+
 
 /** 规则输入：只依赖采集产物，不依赖浏览器与数据库，便于单测 */
 export interface RuleContext {

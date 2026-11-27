@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "UI Inspector AI",
+  "version": "0.1.0",
+  "description": "单页巡检：采集当前页并交给本地服务判定",
+  "permissions": ["activeTab", "scripting", "tabs", "storage", "cookies"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "action": { "default_title": "巡检本页" },
+  "background": { "service_worker": "background.js", "type": "module" }
+}

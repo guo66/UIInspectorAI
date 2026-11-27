@@ -1,8 +1,10 @@
 import { buildApp } from './app.js';
 import { assertStartupSafety, config, ensureDirs } from './config.js';
 import { closeDb, getDb } from './db/index.js';
+import { getExtensionToken } from './lib/extensionAuth.js';
 import { logger } from './lib/logger.js';
 import { shutdownInspector } from './modules/inspector/runner.js';
+import { failInterruptedInspections } from './repositories/inspections.js';
 
 async function main(): Promise<void> {
   ensureDirs();
@@ -10,6 +12,9 @@ async function main(): Promise<void> {
 
   // 提前建立连接，建表失败时启动即暴露
   getDb();
+
+  const interrupted = failInterruptedInspections();
+  if (interrupted > 0) logger.warn({ count: interrupted }, '上次进程遗留的巡检任务已标记失败');
 
   const app = await buildApp();
   await app.listen({ port: config.port, host: config.host });
@@ -24,6 +29,17 @@ async function main(): Promise<void> {
     },
     'UI Inspector AI 服务已启动',
   );
+
+  if (config.extension.enabled) {
+    const token = getExtensionToken();
+    logger.info(
+      {
+        tokenFile: `${config.dataDir}/extension-token`,
+        token: config.env === 'production' ? '***' : token,
+      },
+      '浏览器插件通道已启用（把 token 填入扩展设置）',
+    );
+  }
 
   let closing = false;
   const shutdown = async (signal: string) => {

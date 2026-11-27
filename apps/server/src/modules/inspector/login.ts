@@ -37,12 +37,13 @@ export async function applyCookies(context: BrowserContext, input: LoginInput): 
   );
 }
 
-function looksLikeLoginPage(url: string, loginUrl: string | null): boolean {
+/** 当前 URL 是否仍停留在登录页（按路径比较） */
+export function isLoginPageUrl(current: string, loginUrl: string | null): boolean {
   if (!loginUrl) return false;
   try {
     const loginPath = new URL(loginUrl).pathname;
-    const current = new URL(url).pathname;
-    return current === loginPath;
+    const currentPath = new URL(current).pathname;
+    return currentPath === loginPath;
   } catch {
     return false;
   }
@@ -126,7 +127,7 @@ export async function login(page: Page, input: LoginInput): Promise<LoginResult>
       return { ok: false, reason: `登录后 URL 未匹配 ${successPattern}（当前 ${page.url()}）`, elapsedMs: elapsed() };
     }
 
-    if (!looksLikeLoginPage(page.url(), input.loginUrl)) return { ok: true, elapsedMs: elapsed() };
+    if (!isLoginPageUrl(page.url(), input.loginUrl)) return { ok: true, elapsedMs: elapsed() };
     return { ok: false, reason: `登录后仍停留在登录页：${page.url()}`, elapsedMs: elapsed() };
   } catch (err) {
     return { ok: false, reason: `登录过程异常：${(err as Error).message}`, elapsedMs: elapsed() };

@@ -22,6 +22,7 @@ import { logger } from '../lib/logger.js';
 import { assertUrlAllowed, resolveRouteUrl } from '../lib/security.js';
 import { absoluteFromRelative } from '../lib/storage.js';
 import { parseWith } from '../lib/validate.js';
+import { syncPlanFromRoutes } from './plans.js';
 
 type CreateInput = z.infer<typeof ProjectCreateSchema>;
 type UpdateInput = z.infer<typeof ProjectUpdateSchema>;
@@ -80,8 +81,8 @@ function toDto(row: ProjectRow): ProjectDto {
 
 const SELECT_BASE = `
   SELECT p.*,
-    (SELECT i.status    FROM inspections i WHERE i.project_id = p.id ORDER BY i.started_at DESC LIMIT 1) AS last_inspection_status,
-    (SELECT i.started_at FROM inspections i WHERE i.project_id = p.id ORDER BY i.started_at DESC LIMIT 1) AS last_inspection_at
+    (SELECT i.status    FROM inspections i WHERE i.project_id = p.id AND i.kind = 'full' ORDER BY i.started_at DESC LIMIT 1) AS last_inspection_status,
+    (SELECT i.started_at FROM inspections i WHERE i.project_id = p.id AND i.kind = 'full' ORDER BY i.started_at DESC LIMIT 1) AS last_inspection_at
   FROM projects p
 `;
 
@@ -190,6 +191,7 @@ export function createProject(input: CreateInput): ProjectDto {
       now,
       now,
     );
+  syncPlanFromRoutes(id, input.routes, input.interactionConfig ?? null);
   return getProjectOrThrow(id);
 }
 
@@ -234,6 +236,13 @@ export function updateProject(id: string, input: UpdateInput): ProjectDto {
   set('updated_at', new Date().toISOString());
   values.push(id);
   getDb().prepare(`UPDATE projects SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  if (input.routes !== undefined || input.interactionConfig !== undefined) {
+    syncPlanFromRoutes(
+      id,
+      input.routes ?? existing.routes,
+      enhancement.interactionConfig ?? existing.interactionConfig,
+    );
+  }
   return getProjectOrThrow(id);
 }
 

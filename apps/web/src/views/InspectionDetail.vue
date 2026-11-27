@@ -6,10 +6,22 @@
         <div>
           <h1 class="page-title">巡检结果</h1>
           <p class="page-desc">
+            <el-tag v-if="inspection?.kind === 'adhoc'" size="small" type="info" effect="plain" class="kind-tag">
+              单页巡检
+            </el-tag>
+            <el-tag v-if="inspection?.planVersion" size="small" effect="plain" class="kind-tag">
+              方案 v{{ inspection.planVersion }}
+            </el-tag>
             {{ inspection?.projectName ?? '-' }} · 开始于 {{ formatShortTime(inspection?.startedAt) }} ·
             耗时 {{ durationText }}
           </p>
         </div>
+      </div>
+      <div class="page-head-actions">
+        <el-button v-if="failureCount > 0" @click="failureDialogVisible = true">
+          查看失败原因（{{ failureCount }}）
+        </el-button>
+        <el-button type="primary" @click="openReport">查看报告</el-button>
       </div>
     </header>
 
@@ -62,7 +74,7 @@
           <span class="section-head__meta">共 {{ pages.length }} 个页面</span>
         </div>
         <LoadingState v-if="loading && pages.length === 0" :rows="6" label="正在加载页面结果" />
-        <el-table v-else :data="pages" row-key="id">
+        <el-table v-else :data="sortedPages" row-key="id">
           <el-table-column type="expand" width="44">
             <template #default="{ row }">
               <div class="log-panel">
@@ -84,7 +96,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="页面" min-width="150">
+          <el-table-column label="页面" min-width="140">
             <template #default="{ row }">
               <span class="truncate" :title="row.routeName ?? row.url">{{ row.routeName ?? '-' }}</span>
             </template>
@@ -96,12 +108,23 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="HTTP" width="80">
-            <template #default="{ row }">{{ row.httpStatus ?? '-' }}</template>
-          </el-table-column>
-          <el-table-column label="加载耗时" width="110">
+          <el-table-column label="异常类型" width="160">
             <template #default="{ row }">
-              <span class="muted">{{ row.loadMs ? row.loadMs + ' ms' : '-' }}</span>
+              <div v-if="pageTypes(row).length" class="issue-types" :title="pageTypes(row).map(issueTypeLabel).join('、')">
+                <div class="issue-types__tags">
+                  <el-tag
+                    v-for="type in pageTypes(row).slice(0, 2)"
+                    :key="type"
+                    size="small"
+                    type="danger"
+                    class="issue-type-tag"
+                  >
+                    {{ issueTypeLabel(type) }}
+                  </el-tag>
+                  <span v-if="pageTypes(row).length > 2" class="muted">+{{ pageTypes(row).length - 2 }}</span>
+                </div>
+              </div>
+              <span v-else class="muted">-</span>
             </template>
           </el-table-column>
           <el-table-column label="交互" width="104">
@@ -114,20 +137,22 @@
               <span v-else class="muted">-</span>
             </template>
           </el-table-column>
-          <el-table-column label="异常数" width="90">
+          <el-table-column label="路由" min-width="200">
             <template #default="{ row }">
-              <el-tag v-if="row.issueCount > 0" size="small" type="danger" effect="light">{{ row.issueCount }}</el-tag>
-              <span v-else class="muted">0</span>
+              <span class="mono truncate" :title="row.url">{{ routeUrl(row.url) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="地址" min-width="200">
+          <el-table-column label="截图 / 失败原因" min-width="160">
             <template #default="{ row }">
-              <span class="mono truncate" :title="row.url">{{ row.url }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="失败原因 / 截图" min-width="220">
-            <template #default="{ row }">
-              <span v-if="row.error" class="text-danger truncate" :title="row.error">{{ row.error }}</span>
+              <el-button
+                v-if="row.error"
+                link
+                type="primary"
+                :aria-label="`查看失败原因：${row.routeName ?? row.url}`"
+                @click="failureDialogVisible = true"
+              >
+                查看失败原因
+              </el-button>
               <el-image
                 v-else-if="row.screenshotUrl"
                 :src="row.screenshotUrl"
@@ -139,6 +164,20 @@
               <span v-else class="muted">-</span>
             </template>
           </el-table-column>
+          <el-table-column label="查看证据" width="96">
+            <template #default="{ row }">
+              <el-button
+                v-if="pageIssues(row).length"
+                link
+                type="primary"
+                :aria-label="`查看证据：${row.routeName ?? row.url}`"
+                @click="openEvidence(row)"
+              >
+                查看证据
+              </el-button>
+              <span v-else class="muted">-</span>
+            </template>
+          </el-table-column>
           <template #empty>
             <div class="table-state">
               <EmptyState title="本次巡检没有页面结果" description="巡检未采集到页面，或该项目尚未配置巡检页面。" />
@@ -146,6 +185,83 @@
           </template>
         </el-table>
       </section>
+
+      <el-dialog v-model="failureDialogVisible" title="失败原因" width="720px" append-to-body>
+        <ul v-if="failureCount > 0" class="failure-list">
+          <li v-if="inspection?.error" class="failure-item">
+            <div class="failure-item__head">
+              <span class="failure-item__page">巡检级失败</span>
+              <el-tag size="small" effect="plain">{{ classifyFailure(inspection.error).label }}</el-tag>
+            </div>
+            <pre class="failure-text">{{ inspection.error }}</pre>
+          </li>
+          <li v-for="page in failedPages" :key="page.id" class="failure-item">
+            <div class="failure-item__head">
+              <span class="failure-item__page">{{ page.routeName ?? page.url }}</span>
+              <el-tag size="small" effect="plain">{{ classifyFailure(page.error).label }}</el-tag>
+            </div>
+            <pre class="failure-text">{{ page.error ?? '-' }}</pre>
+          </li>
+        </ul>
+
+        <p v-else class="muted">本次巡检没有失败记录。</p>
+
+        <template #footer>
+          <el-button @click="failureDialogVisible = false">关闭</el-button>
+          <el-button type="primary" @click="openReport">查看巡检报告</el-button>
+        </template>
+      </el-dialog>
+
+      <el-drawer v-model="evidenceDrawerVisible" title="异常证据" size="720px" append-to-body>
+        <template v-if="evidencePage">
+          <div class="evidence-head">
+            <span class="evidence-page">{{ evidencePage.routeName ?? evidencePage.url }}</span>
+            <span class="muted">共 {{ evidenceIssues.length }} 条异常</span>
+          </div>
+          <LoadingState v-if="evidenceLoading" :rows="4" label="正在加载异常证据" />
+          <template v-else>
+            <article v-for="issue in evidenceDetails" :key="issue.id" class="evidence-item">
+              <div class="evidence-item__head">
+                <span class="severity" :class="`severity--${issue.severity}`">
+                  <span class="severity__dot" aria-hidden="true" />
+                  {{ severityLabel(issue.severity) }}
+                </span>
+                <el-tag size="small" type="danger" class="issue-type-tag">{{ issueTypeLabel(issue.type) }}</el-tag>
+                <span v-if="issue.title !== issueTypeLabel(issue.type)" class="evidence-item__title">
+                  {{ issue.title }}
+                </span>
+              </div>
+              <p class="evidence-item__desc">{{ issue.description }}</p>
+              <dl v-if="issue.selector || issue.elementText" class="evidence-meta">
+                <div v-if="issue.selector" class="evidence-meta__row">
+                  <dt>选择器</dt>
+                  <dd class="mono">{{ issue.selector }}</dd>
+                </div>
+                <div v-if="issue.elementText" class="evidence-meta__row">
+                  <dt>元素文本</dt>
+                  <dd>{{ issue.elementText }}</dd>
+                </div>
+              </dl>
+              <el-image
+                v-if="issue.screenshotUrl"
+                :src="issue.screenshotUrl"
+                :preview-src-list="[issue.screenshotUrl]"
+                fit="contain"
+                class="evidence-shot"
+                preview-teleported
+              />
+              <details class="evidence-raw">
+                <summary>原始证据</summary>
+                <pre>{{ stringifyEvidence(issue.evidence) }}</pre>
+              </details>
+              <el-button link type="primary" @click="openIssueEvidence(issue.id)">查看完整证据</el-button>
+            </article>
+            <p v-if="evidenceDetails.length === 0" class="muted">
+              未能加载该页异常的详细数据，请到异常列表中查看。
+            </p>
+          </template>
+        </template>
+      </el-drawer>
     </template>
   </div>
 </template>
@@ -153,9 +269,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import type { InspectionDto, InteractionStepLog, PageResultDto } from '@shared';
+import { ISSUE_TYPE_LABELS, SEVERITY_LABELS } from '@shared';
+import type { InspectionDto, InteractionStepLog, IssueDto, PageResultDto } from '@shared';
 import { inspectionsApi } from '@/api/inspections';
+import { issuesApi, type IssueDetail } from '@/api/issues';
 import { formatShortTime } from '@/utils/time';
+import { classifyFailure } from '@/utils/failure';
 import EmptyState from '@/components/EmptyState.vue';
 import LoadingState from '@/components/LoadingState.vue';
 import ErrorState from '@/components/ErrorState.vue';
@@ -164,6 +283,7 @@ const route = useRoute();
 const router = useRouter();
 const inspection = ref<InspectionDto | null>(null);
 const pages = ref<PageResultDto[]>([]);
+const issues = ref<IssueDto[]>([]);
 const loading = ref(false);
 const errorMsg = ref('');
 
@@ -185,6 +305,72 @@ const durationText = computed(() => {
   const ms = new Date(end).getTime() - new Date(start).getTime();
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 });
+
+const failureDialogVisible = ref(false);
+const failedPages = computed(() => pages.value.filter((page) => page.status === 'failed'));
+const failureCount = computed(() => failedPages.value.length + (inspection.value?.error ? 1 : 0));
+
+const evidenceDrawerVisible = ref(false);
+const evidencePage = ref<PageResultDto | null>(null);
+const evidenceIssues = ref<IssueDto[]>([]);
+const evidenceDetails = ref<IssueDetail[]>([]);
+const evidenceLoading = ref(false);
+
+const pageIssueIndex = computed(() => {
+  const map = new Map<string, { types: string[]; issues: IssueDto[] }>();
+  for (const issue of issues.value) {
+    const entry = map.get(issue.pageResultId) ?? { types: [], issues: [] };
+    entry.issues.push(issue);
+    if (!entry.types.includes(issue.type)) entry.types.push(issue.type);
+    map.set(issue.pageResultId, entry);
+  }
+  return map;
+});
+const pageTypes = (row: PageResultDto): string[] => pageIssueIndex.value.get(row.id)?.types ?? [];
+const pageIssues = (row: PageResultDto): IssueDto[] => pageIssueIndex.value.get(row.id)?.issues ?? [];
+/** 有异常的页面在前，异常多的更靠前；异常数相同保持采集顺序 */
+const sortedPages = computed(() =>
+  [...pages.value].sort((a, b) => pageIssues(b).length - pageIssues(a).length),
+);
+const issueTypeLabel = (type: string) => ISSUE_TYPE_LABELS[type as keyof typeof ISSUE_TYPE_LABELS] ?? type;
+const severityLabel = (severity: string) => SEVERITY_LABELS[severity as keyof typeof SEVERITY_LABELS] ?? severity;
+const stringifyEvidence = (evidence: Record<string, unknown>) => JSON.stringify(evidence, null, 2);
+
+/** 路由地址：保留路径与 hash 路由（SPA），去掉协议、主机与查询参数 */
+function routeUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.hash.split('?')[0]}`;
+  } catch {
+    return url;
+  }
+}
+
+async function openEvidence(row: PageResultDto) {
+  evidencePage.value = row;
+  evidenceIssues.value = pageIssues(row);
+  evidenceDetails.value = [];
+  evidenceDrawerVisible.value = true;
+  evidenceLoading.value = true;
+  try {
+    evidenceDetails.value = await Promise.all(evidenceIssues.value.map((issue) => issuesApi.get(issue.id)));
+  } catch {
+    evidenceDetails.value = [];
+  } finally {
+    evidenceLoading.value = false;
+  }
+}
+
+function openIssueEvidence(issueId: string) {
+  evidenceDrawerVisible.value = false;
+  router.push(`/issues?focus=${issueId}`);
+}
+
+function openReport() {
+  if (!inspection.value) return;
+  failureDialogVisible.value = false;
+  router.push(`/reports/${inspection.value.id}`);
+}
 
 const OUTCOME_LABELS: Record<string, string> = {
   responded: '有响应',
@@ -230,9 +416,15 @@ async function load() {
   loading.value = true;
   errorMsg.value = '';
   try {
-    const data = await inspectionsApi.get(route.params.id as string);
-    inspection.value = data.inspection;
-    pages.value = data.pages;
+    const id = route.params.id as string;
+    const [detail, issueList] = await Promise.all([
+      inspectionsApi.get(id),
+      // 异常类型列依赖报告中的异常清单；异常接口失败不阻塞页面结果展示
+      issuesApi.list({ inspectionId: id, limit: 500 }).catch(() => [] as IssueDto[]),
+    ]);
+    inspection.value = detail.inspection;
+    pages.value = detail.pages;
+    issues.value = issueList;
   } catch {
     errorMsg.value = '无法连接服务或接口返回异常，请检查后端服务后重试。';
   } finally {
@@ -246,6 +438,168 @@ onMounted(load);
 <style scoped>
 .section-gap {
   margin-top: var(--uiai-space-5);
+}
+
+.kind-tag {
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.page-head-actions {
+  display: flex;
+  flex: none;
+  gap: var(--uiai-space-2);
+}
+
+.issue-types {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--uiai-space-1);
+}
+
+.issue-types__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--uiai-space-1);
+}
+
+/* 异常类型按用户要求使用 danger 实底白字，作为标签口径的登记例外 */
+.issue-type-tag {
+  background-color: var(--uiai-danger);
+  border-color: var(--uiai-danger);
+  color: var(--uiai-surface);
+}
+
+.evidence-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--uiai-space-3);
+  margin-bottom: var(--uiai-space-4);
+}
+
+.evidence-page {
+  font: var(--uiai-font-title);
+  color: var(--uiai-text);
+}
+
+.evidence-item {
+  padding: var(--uiai-space-4) 0;
+  border-bottom: 1px solid var(--uiai-border-soft);
+}
+
+.evidence-item:last-child {
+  border-bottom: 0;
+}
+
+.evidence-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--uiai-space-2);
+}
+
+.evidence-item__title {
+  font: var(--uiai-font-body);
+  font-weight: var(--uiai-font-weight-medium);
+  color: var(--uiai-text);
+}
+
+.evidence-item__desc {
+  margin: var(--uiai-space-2) 0 0;
+  font: var(--uiai-font-body);
+  color: var(--uiai-text-2);
+}
+
+.evidence-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uiai-space-1);
+  margin: var(--uiai-space-2) 0 0;
+}
+
+.evidence-meta__row {
+  display: flex;
+  gap: var(--uiai-space-2);
+  font: var(--uiai-font-caption);
+}
+
+.evidence-meta dt {
+  flex: none;
+  color: var(--uiai-text-3);
+}
+
+.evidence-meta dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--uiai-text-2);
+  overflow-wrap: anywhere;
+}
+
+.evidence-shot {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  margin-top: var(--uiai-space-3);
+  border: 1px solid var(--uiai-border);
+  border-radius: var(--uiai-radius-sm);
+}
+
+.evidence-raw {
+  margin-top: var(--uiai-space-2);
+  font: var(--uiai-font-caption);
+  color: var(--uiai-text-2);
+}
+
+.evidence-raw summary {
+  cursor: pointer;
+  color: var(--uiai-text-3);
+}
+
+.evidence-raw pre {
+  max-height: 260px;
+  margin: var(--uiai-space-2) 0 0;
+  padding: var(--uiai-space-3);
+  overflow: auto;
+  background: var(--uiai-surface-subtle);
+  border-radius: var(--uiai-radius-sm);
+  font: var(--uiai-font-mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.failure-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--uiai-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.failure-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--uiai-space-3);
+}
+
+.failure-item__page {
+  font: var(--uiai-font-body);
+  font-weight: var(--uiai-font-weight-medium);
+  color: var(--uiai-text);
+}
+
+.failure-text {
+  margin: var(--uiai-space-2) 0 0;
+  padding: var(--uiai-space-3) var(--uiai-space-4);
+  border-radius: var(--uiai-radius-sm);
+  background: var(--uiai-surface-subtle);
+  font: var(--uiai-font-mono);
+  color: var(--uiai-text-2);
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .log-panel {

@@ -85,7 +85,13 @@
       </el-table>
     </div>
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑项目' : '新增项目'" width="720px" top="6vh">
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editingId ? '编辑项目' : '新增项目'"
+      width="820px"
+      top="5vh"
+      class="project-dialog"
+    >
       <el-alert
         v-if="fieldErrors.length"
         type="error"
@@ -101,70 +107,79 @@
         </ul>
       </el-alert>
 
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
-        <section class="form-section">
-          <h2 class="form-section__title">基础信息</h2>
-          <el-form-item label="项目名称" prop="name">
-            <el-input v-model="form.name" placeholder="例如：订单管理系统" maxlength="60" show-word-limit />
-          </el-form-item>
-          <el-form-item label="访问地址" prop="baseUrl">
-            <el-input v-model="form.baseUrl" placeholder="http://127.0.0.1:4000" />
-          </el-form-item>
-          <el-form-item label="登录方式" prop="loginType">
-            <el-radio-group v-model="form.loginType">
-              <el-radio value="form">账号密码表单</el-radio>
-              <el-radio value="cookie">Cookie / StorageState</el-radio>
-              <el-radio value="none">无需登录</el-radio>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item label="巡检页面">
-            <div class="routes">
-              <div v-for="(route, index) in form.routes" :key="index" class="route-row">
-                <el-input v-model="route.name" placeholder="页面名称" class="route-name" />
-                <el-input v-model="route.path" placeholder="/orders 或完整 URL" />
-                <el-button link type="danger" :disabled="form.routes.length <= 1" @click="removeRoute(index)">
-                  删除
-                </el-button>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px" class="project-form">
+        <el-tabs v-model="activeTab" class="project-tabs">
+          <el-tab-pane label="基础配置" name="basic">
+            <el-form-item label="项目名称" prop="name">
+              <el-input v-model="form.name" placeholder="例如：订单管理系统" maxlength="60" show-word-limit />
+            </el-form-item>
+            <el-form-item label="访问地址" prop="baseUrl">
+              <el-input v-model="form.baseUrl" placeholder="https://example.com" />
+            </el-form-item>
+            <el-form-item label="登录方式" prop="loginType">
+              <el-radio-group v-model="form.loginType">
+                <el-radio value="form">账号密码表单</el-radio>
+                <el-radio value="cookie">Cookie / StorageState</el-radio>
+                <el-radio value="none">无需登录</el-radio>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item label="巡检页面">
+              <div class="routes">
+                <div v-for="(route, index) in form.routes" :key="index" class="route-row">
+                  <el-input v-model="route.name" placeholder="页面名称" class="route-name" />
+                  <el-input v-model="route.path" placeholder="/orders 或完整 URL" />
+                  <el-button link type="danger" :disabled="form.routes.length <= 1" @click="removeRoute(index)">
+                    删除
+                  </el-button>
+                </div>
+                <el-button link type="primary" @click="addRoute">+ 添加页面</el-button>
+                <p class="form-hint">保存后会自动生成巡检方案版本；页面可在「巡检方案」里发现、勾选和编辑步骤。</p>
               </div>
-              <el-button link type="primary" @click="addRoute">+ 添加页面</el-button>
-            </div>
-          </el-form-item>
-          <el-form-item label="AI 诊断">
-            <el-switch v-model="form.aiEnabled" active-text="启用" inactive-text="关闭" />
-          </el-form-item>
-        </section>
+            </el-form-item>
+            <el-form-item label="AI 诊断">
+              <el-switch v-model="form.aiEnabled" active-text="启用" inactive-text="关闭" />
+            </el-form-item>
+          </el-tab-pane>
 
-        <section v-if="form.loginType === 'form'" class="form-section">
-          <h2 class="form-section__title">登录配置</h2>
-          <el-form-item label="登录地址" prop="loginUrl">
-            <el-input v-model="form.loginUrl" placeholder="http://127.0.0.1:4000/login" />
-          </el-form-item>
-          <el-form-item label="测试账号">
-            <el-input v-model="form.username" placeholder="demo" />
-          </el-form-item>
-          <el-form-item label="测试密码">
-            <el-input
-              v-model="form.password"
-              type="password"
-              show-password
-              :placeholder="editingId ? '留空表示不修改原密码' : '请输入测试密码'"
+          <el-tab-pane label="登录与增强" name="advanced">
+            <section v-if="form.loginType === 'form'" class="form-section form-section--first">
+              <h3 class="form-section__title">登录配置</h3>
+              <el-form-item label="登录地址" prop="loginUrl">
+                <el-input v-model="form.loginUrl" placeholder="https://example.com/login" />
+              </el-form-item>
+              <el-form-item label="测试账号">
+                <el-input v-model="form.username" placeholder="demo" />
+              </el-form-item>
+              <el-form-item label="测试密码">
+                <el-input
+                  v-model="form.password"
+                  type="password"
+                  show-password
+                  :placeholder="editingId ? '留空表示不修改原密码' : '请输入测试密码'"
+                />
+              </el-form-item>
+            </section>
+
+            <ProjectEnhancementForm
+              v-model:interaction="form.interactionConfig"
+              v-model:expectations="form.apiExpectations"
+              v-model:visual="form.visualConfig"
+              :routes="form.routes"
             />
-          </el-form-item>
-        </section>
 
-        <ProjectEnhancementForm
-          v-model:interaction="form.interactionConfig"
-          v-model:expectations="form.apiExpectations"
-          v-model:visual="form.visualConfig"
-          :routes="form.routes"
-        />
+            <ProjectBaselines
+              v-if="editingId"
+              :project-id="editingId"
+              :routes="form.routes"
+              :refresh-key="baselineRefresh"
+            />
+          </el-tab-pane>
 
-        <ProjectBaselines
-          v-if="editingId"
-          :project-id="editingId"
-          :routes="form.routes"
-          :refresh-key="baselineRefresh"
-        />
+          <el-tab-pane label="巡检方案" name="plan">
+            <ProjectPlan v-if="editingId" :project-id="editingId" @activated="applyActivatedPlan" />
+            <p v-else class="form-hint">保存项目后会自动生成首个巡检方案，可在这里发现页面与交互。</p>
+          </el-tab-pane>
+        </el-tabs>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -182,6 +197,7 @@ import {
   VISUAL_DEFAULT_PIXEL_TOLERANCE,
   VISUAL_DEFAULT_THRESHOLD,
   type ApiExpectation,
+  type InspectionPlanDto,
   type InteractionConfig,
   type ProjectDto,
   type VisualConfig,
@@ -195,6 +211,7 @@ import LoadingState from '@/components/LoadingState.vue';
 import ErrorState from '@/components/ErrorState.vue';
 import ProjectEnhancementForm from '@/components/ProjectEnhancementForm.vue';
 import ProjectBaselines from '@/components/ProjectBaselines.vue';
+import ProjectPlan from '@/components/ProjectPlan.vue';
 
 interface ProjectForm extends ProjectPayload {
   interactionConfig: InteractionConfig;
@@ -207,6 +224,7 @@ const loading = ref(false);
 const failed = ref(false);
 const saving = ref(false);
 const dialogVisible = ref(false);
+const activeTab = ref<'basic' | 'advanced' | 'plan'>('basic');
 const editingId = ref<string | null>(null);
 const formRef = ref<FormInstance>();
 const compact = useCompactColumns();
@@ -300,9 +318,21 @@ function removeRoute(index: number) {
   }
 }
 
+/** 方案激活后服务端已同步项目 routes 与交互配置，这里同步表单，避免保存时用旧数据覆盖方案 */
+function applyActivatedPlan(plan: InspectionPlanDto) {
+  form.routes = plan.plan.pages.map((page) => ({ name: page.name, path: page.path }));
+  form.interactionConfig = {
+    version: 1,
+    submitEnabled: plan.plan.submitEnabled,
+    steps: plan.plan.pages.flatMap((page) => page.steps).slice(0, 25).map((step) => ({ ...step })),
+  };
+  fieldErrors.value = [];
+}
+
 function resetForm() {
   Object.assign(form, emptyForm());
   editingId.value = null;
+  activeTab.value = 'basic';
   fieldErrors.value = [];
   formRef.value?.clearValidate();
 }
@@ -358,7 +388,10 @@ function collectFieldErrors(error: unknown): { path: string; message: string }[]
 
 async function submit() {
   const valid = await formRef.value?.validate().catch(() => false);
-  if (!valid) return;
+  if (!valid) {
+    activeTab.value = 'basic';
+    return;
+  }
 
   fieldErrors.value = [];
   const payload: ProjectPayload = {
@@ -432,6 +465,32 @@ onMounted(load);
 </script>
 
 <style scoped>
+.project-dialog :deep(.el-dialog) {
+  max-width: 94vw;
+}
+
+.project-dialog :deep(.el-dialog__body) {
+  max-height: 72vh;
+  overflow-y: auto;
+  padding-top: var(--uiai-space-2);
+}
+
+.project-tabs :deep(.el-tabs__header) {
+  margin-bottom: var(--uiai-space-3);
+}
+
+.form-section--first {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.form-hint {
+  margin: var(--uiai-space-1) 0 0;
+  color: var(--uiai-text-3);
+  font: var(--uiai-font-caption);
+}
+
 .routes {
   width: 100%;
 }

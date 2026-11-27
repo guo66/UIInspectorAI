@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS projects (
   login_type    TEXT NOT NULL DEFAULT 'form',
   login_config  TEXT,
   routes        TEXT NOT NULL,
+  active_plan_id TEXT,
   ai_enabled    INTEGER NOT NULL DEFAULT 1,
   interaction_config TEXT,
   api_expectations   TEXT,
@@ -22,6 +23,10 @@ CREATE TABLE IF NOT EXISTS inspections (
   id            TEXT PRIMARY KEY,
   project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   status        TEXT NOT NULL,
+  kind          TEXT NOT NULL DEFAULT 'full',
+  session_source TEXT,
+  plan_id       TEXT,
+  plan_version  INTEGER,
   started_at    TEXT,
   finished_at   TEXT,
   total_pages   INTEGER NOT NULL DEFAULT 0,
@@ -50,6 +55,9 @@ CREATE TABLE IF NOT EXISTS page_results (
   dom_summary   TEXT,
   interaction_log TEXT,
   visual_diff     TEXT,
+  viewport_width  INTEGER,
+  viewport_height INTEGER,
+  capture_source  TEXT,
   error         TEXT,
   seq           INTEGER NOT NULL DEFAULT 0
 );
@@ -107,9 +115,24 @@ CREATE TABLE IF NOT EXISTS visual_baselines (
   UNIQUE (project_id, route_path)
 );
 
+-- 巡检方案：每个项目多版本，projects.active_plan_id 指向当前执行版本
+CREATE TABLE IF NOT EXISTS inspection_plans (
+  id            TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  revision      INTEGER NOT NULL,
+  status        TEXT NOT NULL,              -- draft | active | archived
+  plan_json     TEXT NOT NULL,
+  created_by    TEXT NOT NULL,              -- human | agent
+  source        TEXT,                       -- manual | discovery
+  created_at    TEXT NOT NULL,
+  activated_at  TEXT,
+  UNIQUE (project_id, revision)
+);
+
 CREATE INDEX IF NOT EXISTS idx_page_results_inspection ON page_results(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_issues_inspection ON issues(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_issues_project_severity ON issues(project_id, severity);
 CREATE INDEX IF NOT EXISTS idx_inspections_project_started ON inspections(project_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_diagnoses_issue ON diagnoses(issue_id);
 CREATE INDEX IF NOT EXISTS idx_visual_baselines_project ON visual_baselines(project_id);
+CREATE INDEX IF NOT EXISTS idx_inspection_plans_project ON inspection_plans(project_id, revision DESC);

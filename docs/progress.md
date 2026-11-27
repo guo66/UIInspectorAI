@@ -1,6 +1,6 @@
 # UI Inspector AI — 开发进度
 
-> 最后更新：2026-11-11
+> 最后更新：2026-11-27
 > 状态取值：未开始 / 进行中 / 已完成 / 阻塞
 
 ## ✅ 阻塞项已解除（2026-11-11）
@@ -718,3 +718,242 @@ R5 只判断"文字被定位浮层压住"，没有区分浮层性质。模态弹
 - req#2 `#6` 合并后执行阶段 B 前端回归（七视图三档 + 零 console error）并补截图缺口。
 - 真实系统 8 页对照取证按 req#4 `#18` 推进（`#17` 已受限关闭，验收 4/8 未验证）。
 - 下一轮候选修正：`executor.ts` 的 `aria-live="off"` 对齐、R11 跨域 opaque 采集层 origin 比对。
+
+## 插件单页巡检 P0（2026-11-26）
+
+范围：Edge MV3 扩展（独立窗口）+ 本地服务 `/api/extension/*`，开发/测试在已登录页面点插件即可完成单页巡检；12 条规则判定逻辑未改。
+
+实现：
+
+1. `packages/browser-collector`：页面内 DOM 摘要与遮挡候选的单一实现，插件直接调用；服务端改用该实现排在 P0.5。
+2. `apps/extension`：MV3 清单、独立窗口 UI、后台采集/截图/开窗、隔离世界内容脚本、主世界 Console 与 fetch/XHR 采集；首次站点巡检申请权限并重载以拿到完整首屏日志。
+3. 服务端：`POST /api/extension/adhoc-inspections`（token 鉴权、截图/快照落盘、规则执行、`kind=adhoc` 记录、同步返回 issues）、`GET /api/extension/ping`；`inspections.kind`、`page_results.viewport_*`/`capture_source` 迁移到 `user_version=3`。
+4. 管理平台：巡检列表与详情标注“单页”。
+
+验证：`npm run typecheck`（5 个 workspace）、`npm run test` 177/177、`npm run build`、`npm run build:extension` 通过；`scripts/smoke-adhoc.mjs` 15/15；Edge 实机采集 `/reports` 得到 2 条 Console 错误与 1 条 500；扩展窗口端到端跑通并返回 2 个问题；全量巡检 `/orders` 回归成功（`kind=full`）。
+
+已知限制：单页不做视觉基线比对、不自动点击（R10/R12 无结论）；会话导入全量与页面内悬浮载体顺延 P0.5；插件未打包分发，按 `apps/extension/dist` 解压加载。
+
+## 插件登录态全量巡检 P0.5（2026-11-26）
+
+范围：扩展窗口用当前站点登录态一键发起项目全量巡检，不要求用户再填登录选择器；登录态只在任务内存中使用。
+
+实现：
+
+1. 服务端 `POST /api/extension/full-inspections`：校验项目、白名单与 `storageState` 同源覆盖，入队时携带会话；`EXTENSION_SESSION_TTL_MS`（默认 10 分钟）内未开始按 `SESSION_EXPIRED` 失败；`browser.newContext({ storageState })` 注入 Cookie 与 localStorage。
+2. `GET /api/extension/site-context?url=`：按 origin 返回项目、页面清单与上次全量巡检，供扩展窗口展示。
+3. 扩展：`cookies` 权限导出站点 Cookie（同源 URL + 域名过滤、去重、sameSite 映射），内容脚本导出当前页 localStorage；窗口新增“用当前登录态巡检全部页面”、进度轮询与打开结果。
+4. 全量页面结果补 `captureSource=playwright` 与 1440×900 视口；`inspections.session_source` 记录 `form/extension/none`（迁移到 `user_version=4`）。
+
+验证：`smoke-full-session.mjs` 12/12（空登录态 `SESSION_INVALID`、202、双页完成、异常命中、full 类型、截图齐全、Playwright 采集）；扩展窗口实机发起双页全量，2/2 页、高危 2、状态成功；表单登录全量回归 1/1 页成功。
+
+## 巡检方案 Plan 基础版 P1（2026-11-26）
+
+范围：把“项目页面清单”升级为可版本化的巡检方案，全量任务执行方案快照并记录版本；本版不做页面发现与逐页编辑。
+
+实现：
+
+1. `inspection_plans` 表（revision/status/plan_json/created_by/source）与 `projects.active_plan_id`；`inspections.plan_id/plan_version`；迁移到 `user_version=5`。
+2. `packages/shared/src/plan.ts`：`canonicalizePath`（去查询串、数字/UUID/长十六进制段归一、保留 hash 路由）、方案/页面 Schema、DTO。
+3. 项目创建/更新 routes 时自动生成新方案并激活，旧版本归档；页面未变则保留当前方案（含未来手工启停状态）。`ensureActivePlan` 为存量项目按 routes 懒生成。
+4. runner 在任务开始时冻结启用页面并写入 `planId/planVersion`，执行中不改读最新方案；扩展 `site-context` 返回当前方案，全量入口显示「方案 vN · M 个页面」。
+5. 管理平台项目弹窗顶部新增「巡检方案」：当前版本、页面 canonical、历史版本切换；任务详情显示「方案 vN」。
+
+验证：`plan.test.ts` 7 例；`smoke-plan.mjs` 12/12（自动 v1、2 页、canonical、更新 routes 生成 v2、旧版归档、任务绑定 v2 且按 3 页执行）；项目弹窗无 console error，方案区块与历史版本可见。
+
+## Plan 页面发现与草稿编辑 P1（2026-11-26）
+
+范围：在方案基础上补“发现候选页面 → 人工确认 → 激活”；发现只读，不点击菜单、不写巡检记录。
+
+实现：
+
+1. `POST /api/projects/:id/plans/discover`：按项目登录配置（或可选 `storageState`）打开首页，抓取同源 `<a href>`，过滤退出/删除/审批/下载等危险入口，与现有 `routes` 合并、按 canonical 去重，生成 `source=discovery` 的草稿方案；不自动激活。
+2. `PUT /api/projects/:id/plans/:planId`：仅草稿可编辑，只允许改名与启停，页面 path/canonical 不变。
+3. 管理平台「巡检方案」新增“发现页面”按钮与草稿编辑器：勾选启用、改名、保存草稿、激活方案；激活后旧方案归档、项目 routes 回写为方案页面，全量任务按新方案执行。
+4. 发现结果保留现有 `routes` 名称优先，扫描到的新页面追加；当前页兜底纳入。
+
+验证：`smoke-plan-discovery.mjs` 11/11（草稿、4 个页面含 `/orders` 与 `/reports`、改名/启停、激活、只执行 1 页）；隔离前端 5174 实测发现→草稿→激活全流程，零 console error；`smoke-plan.mjs` 12/12、`smoke-full-session.mjs` 12/12、`smoke-adhoc.mjs` 15/15 未回归。
+
+## 方案交互步骤冻结（2026-11-26）
+
+把 `interactionConfig` 纳入方案：`InspectionPlan.submitEnabled` 与 `PlanPage.steps` 随方案版本冻结，任务执行只读冻结快照。
+
+实现：
+
+1. 方案 Schema 增加 `submitEnabled` 与页面级 `steps`（沿用 `InteractionStepSchema`，每页 ≤5）；旧方案解析时按默认值补空。
+2. `buildPlanPages` / `applyInteractionConfig` 把项目步骤挂到对应页面；方案创建、发现草稿、项目保存统一走这套映射。
+3. `samePages` 同时比较页面身份与步骤；只改步骤也会生成新版本。`ensureActivePlan` 对缺步骤的存量方案自动补新版。
+4. 激活方案时把 `submitEnabled` 与步骤回写 `projects.interaction_config`；项目表单激活后同步回填，避免下次保存覆盖方案。
+5. runner 用任务冻结的 `pages[].steps` 构造交互配置，不再读项目最新配置；任务回切旧方案可恢复当时的步骤。
+
+验证：`plan.test.ts` 8 例（新增步骤挂载）；API 实测 v1 有 1 步 → 去掉步骤生成 v2（0 步）→ 回切 v1 后项目配置恢复 1 步 → 巡检 `interactionLog` 1 条且 `planVersion=1`；typecheck、184→185 测试、web/extension 构建通过。
+
+## 方案草稿内步骤编辑（2026-11-26）
+
+方案草稿现在自包含页面与交互行为：可在草稿里逐页增删步骤、设置点击/提交、期望信号与超时，并切换「允许提交」，不必再回项目表单改。
+
+实现：
+
+1. `PUT /api/projects/:id/plans/:planId` 扩展 `pages[].steps`（每页 ≤5）与 `submitEnabled`；服务端强制 `routePath=page.path`，校验总步数 ≤25、存在提交步骤时必须开启提交，否则 400。
+2. 新增 `PlanStepEditor.vue`：草稿表格展开行内编辑步骤（类型/选择器/标签/期望信号/超时），最多 5 步；草稿头提供「允许提交」开关。
+3. 保存草稿写回 `plan_json`；激活时仍回写项目 `routes` 与 `interaction_config`，父表单同步刷新，避免旧配置覆盖。
+4. 步骤仍可用项目表单「巡检增强」编辑，保存项目也会生成新方案版本，两条编辑入口最终落到同一方案字段。
+
+验证：API 实测草稿加 1 步 → 激活后项目配置 1 步、巡检 `interactionLog=1`；提交步骤 + 未开启提交返回 400；隔离前端 5174 展开草稿行添加 `#btn-save` 并激活，零 console error，项目配置回读 1 步；typecheck、185 测试、web/extension 构建通过。
+
+## 页面发现：受限菜单点击（2026-11-26）
+
+在首页链接扫描之外补 SPA 菜单点击：只在菜单容器内点击，最多 15 次，跳过退出/删除/新增/保存/提交/审批/支付/下载等危险文案与 disabled 项；点击后收集当前 DOM 链接，若发生导航则记录目标 URL 并回到首页继续。
+
+实现：
+
+1. `MENU_SCRIPT` 采集 `role=menuitem/treeitem` 与常见菜单类名的可见项，生成唯一 CSS 路径；跳过 `<a>`（链接已由锚点扫描覆盖）。
+2. 每次点击后重新查询候选，按 `tag|text|class` 去重；导航则 `addUrl` 记录目标并回首页，避免遗漏无 href 的菜单入口。
+3. 发现结果的 `scanned` 为累计链接数，新增 `menuClicks`；接口与前端 toast 展示“展开 N 个菜单”。
+
+验证：临时 SPA 页面（`li.menu` 点击跳转、无 href）发现 3 次菜单点击，候选得到 `/`、`/orders`、`/reports`、`/settings`；原 mock 靶站 4 页发现、草稿/激活流程回归通过。
+
+## 页面发现修复：登录后入口（2026-11-26）
+
+现象：真实系统点「发现页面」只得到登录页。原因不是登录失败，而是登录成功后仍去打开 `baseUrl` 根路径；该系统的工作台在 `/login#/workpanel...` 下，根路径展示登录页，于是只扫到登录页。
+
+修复：发现入口改为项目首个已配置页面（无页面时回退 `baseUrl`）；菜单点击导航后也回到该入口。实测真实系统 `CICP tt环境`：15 次菜单点击发现 8 个页面（首页/患者档案/患者管理/随访项目/设备列表/设备收发/问卷管理 + 原登录路由），生成草稿方案供确认。
+
+## A1 交互发现与项目弹窗重排（2026-11-26）
+
+交互发现（A1）：在方案页面上枚举安全按钮（查询/筛选/详情/展开/Tab 等），逐个点击，只把“点击后 URL 变化”的目标页加入草稿；弹窗/Tab 等无 URL 变化状态留到 A2。
+
+实现：
+
+1. `POST /api/projects/:id/plans/discover-interactions`：以当前方案页面为种子（最多 5 页 × 4 控件），每个控件前重置页面；安全文案白名单 + 危险文案黑名单，跳过 submit/disabled；记录 URL 变化目标与名称，生成草稿。
+2. 抽取 `openProjectPage` 统一登录/会话注入，页面发现与交互发现复用。
+3. 项目弹窗改为「基础配置 / 登录与增强 / 巡检方案」三页签：基础页只留名称、地址、登录方式、页面、AI；登录配置与增强、基线收进第二页；方案收进第三页；弹窗宽 820、内容区滚动。
+
+验证：临时站点（查询订单按钮跳转 /orders、详情按钮只弹窗）实测 `controls=2`、`clicks=1`，仅 `/orders` 入草稿；项目弹窗三页签渲染、零 console error；真实系统方案页签显示当前 v3 与草稿 v5、发现页面/发现交互按钮可用。
+
+### A1 修正：真实系统控件识别（2026-11-26）
+
+用户实测提示“未发现会改变 URL 的安全交互”。排查发现两处识别缺口：
+
+1. Ant Design 按钮文本带空格（`查 询`、`重 置`），白名单正则直接匹配失败；
+2. 表格“详情”是 `<div class="cursor-pointer">详情</div>`，不是 `button/a/role=button`，原选择器漏掉。
+
+修正：控件文本压缩空白后匹配；选择器补 `[class*="cursor-pointer"]` / `[class*="clickable"]`；候选池从 8 扩到 50 后再按白名单过滤；跳过导航/菜单容器；跳过登录页种子；只有“新增 canonical”才计一次点击，避免查询刷新参数造成假成功。
+
+真实系统复测：12 个安全控件、3 个新 URL 页面，基于 8 页草稿生成 v6（11 页）；项目弹窗「巡检方案」显示 v6 草稿，可勾选/改名/激活。
+
+## 页面发现并入跳转页 + A2 同页交互状态（2026-11-26）
+
+页面发现现在一次完成：链接扫描 + 受限菜单点击 + 安全按钮的 URL 跳转页；不再单独暴露“发现跳转页”。「发现交互」专门补同 URL 状态：点击前后对比文本、弹窗数、激活 Tab，有变化就生成一个 `PlanState`，记录单步到达步骤。
+
+实现：
+
+1. `PlanPage.states`（id/name/enabled/steps）随方案冻结；草稿 PUT 接受 states，服务端强制步骤 `routePath=page.path`，总步数仍 ≤25。
+2. runner 把每个启用页面和每个启用状态展开成执行目标；状态目标先执行到达步骤再采集 DOM/截图/规则，页面结果名显示“页面 · 状态”；视觉基线因同路径暂跳过（`state_variant`）。
+3. 项目保存同步方案时按 canonical 保留 states；激活方案仍只把基础页面写回项目 routes/交互配置，状态只存在于方案。
+4. 草稿展开行显示页面步骤编辑器和状态标签；状态暂只读，不可编辑/禁用。
+
+验证：临时站点 1 个页面 + 详情弹窗 + 查询结果，发现 2 个状态；激活后巡检 3 条页面结果（页面/详情/查询），状态视觉为 `state_variant`；页面发现一次同时得到 `/` 与 `/other` 跳转页；草稿保存后 states 仍为 2。
+
+## 规则优化：表格滚动内容与纯装饰层不再误报（2026-11-26）
+
+真实系统复跑时，Ant Design 表格页出现两类误报：R4 把 `.ant-table-header` 的 `table`/`colgroup`/`col`（宽度 2320px、视口 1440px）判为“超出视口被裁切”；R5 把固定右列「操作」压住表头与单元格判为“元素被浮层遮挡”。按用户口径：表格 body 内滚动出现的滚动条与重叠属正常；元素超出视口的标准是“界面上看不到且无法通过滚动条查看”。
+
+改动：
+
+1. `packages/shared/src/schema.ts`：`DomSummary.overflowElements` 增加可选 `hasContent`（承载文字/图片/控件）与 `reachableByScroll`（可横向滚动查看）；`OverlapCandidate` 增加可选 `tableLayout`（表格内滚动/固定列重叠）。
+2. `collector.ts` 与 `packages/browser-collector`：溢出采集按“最外层承载内容的元素”去重（整表越界不再逐列/逐格上报）；`reachableByScroll` 依次检查祖先横向滚动容器、以及表头/表体分离且列结构一致的兄弟滚动容器（antd/Element Plus 的表头 `overflow:hidden`、表体 `overflow:auto` 滚动同步）。
+3. R4 只报 `hasContent !== false` 且 `reachableByScroll !== true` 的元素；R5 跳过 `coveringKind` 与 `tableLayout` 候选。
+
+验证：`npm run test -w @uiai/server` 10 个文件 192 例通过；`npm run typecheck` 五个 workspace 通过；本地 Playwright 夹具（2400px 表头 + 可横向滚动表体 + sticky 右列 + `overflow:hidden` 横幅 + 纯装饰层）实测：仅真实裁切横幅上报 1 条 R4，表格元素与装饰层零上报，sticky 重叠零上报。
+
+## 图片加载失败规则优化：占位/默认图不再误报（2026-11-27）
+
+真实系统「患者档案详情」页连续两轮报 `image-broken`，证据是 `src` 为空。核查快照发现该 `<img width="94" height="94">` 既没有 `src` 属性，又位于 `<div class="hidden">` 容器内：它是等待数据填充的占位槽位，用户界面上本来就看不到，不属于图片加载失败。按用户口径：加载失败后设置了默认图/占位图的不算异常。
+
+改动（服务端与插件两套采集实现同步）：
+
+1. 图片失败采集新增 `isHandledImage`：未指定 `src`/`srcset` 的占位槽位、`about:blank`/`javascript:` 地址、祖先 `display:none`/`visibility:hidden`（最多 8 层）一律不计入 `brokenImages`。
+2. 已用 `onerror` 换成默认图/占位图的图片，替换完成后 `naturalWidth > 0`，本身就不会进入失败列表，无需额外白名单。
+3. 规则层不变：仅对真实可见且加载失败的图片上报。
+
+验证：`npm run test -w @uiai/server` 192 例通过；`npm run typecheck` 五个 workspace 通过；新增 `scripts/check-image-rules.mjs`（data URI 夹具 6 个 img）4/4 通过，服务端采集脚本与 `packages/browser-collector` 对同一夹具输出一致（仅可见失败图上报告警）。
+
+## 交互步骤可视化与元素选择（2026-11-27）
+
+反馈的两个问题：发现出的交互只在草稿里显示状态标签，看不到步骤；手动添加要求业务用户写 `#selector`。
+
+处理：
+
+1. 草稿展开行把 `PlanState` 列成「点击「我的患者」」交互步骤行，支持启停/删除；草稿头显示候选页面与交互步骤数。
+2. 手动添加改为「选择页面元素」：服务端按项目登录态打开当前页面，列出可见的按钮/链接/Tab（过滤禁用项、数字步进器和重置/删除等危险动作），业务用户按名称选择。
+3. `PlanStepEditor` 主界面只保留动作/目标元素/预期；真实 selector、label、timeout 收进「高级（工程师）」折叠区。
+4. 保存草稿前校验：存在未选择元素的步骤会提示；提交步骤仍要求允许提交。
+
+验证：真实患者档案页返回 10 个候选（卡片信息设置/全部/我的患者/查询/患者链接）；前端选择「查 询」后步骤显示「查询」；临时方案状态行显示「点击「我的患者」」；零 console error。
+
+补充：交互步骤区提供「+ 添加交互」，选择元素后直接为当前页面创建 `PlanState`（名称=元素文案，步骤=点击），不再只能加到页面顺序步骤；页面顺序步骤收进「高级」折叠，避免和独立交互混淆。
+
+## 页面优化：侧栏精简与巡检结果异常/失败信息（2026-11-27）
+
+1. 侧栏移除「异常列表」主导航项（`/issues` 路由与页面保留，仍可从巡检报告「看证据」进入）。
+2. 巡检结果页页头新增「查看报告」主按钮（不再放在表格行内），与「查看失败原因（N）」并列。
+3. 页面结果表列顺序调整为：页面／状态／异常类型／交互／路由／截图·失败原因／查看证据（末列）；移除 HTTP 与加载耗时，「地址」改为「路由」（保留 pathname 与 hash 路由，去掉协议主机与查询参数）。
+4. 页面结果按异常数降序排列：有异常的页面在前，异常数多的更靠前，数量相同保持采集顺序。
+5. 「异常类型」列：随页面结果并行拉取该巡检的异常清单（`/api/issues?inspectionId=`），按页面去重后最多展示 2 个类型标签（超出显示 `+N`，完整类型在 `title` 中）；标签按用户要求改为 `--uiai-danger` 实底白字（表格与证据抽屉一致，UI-SPEC 登记为标签口径例外）。
+6. 「查看证据」列：点击打开该页「异常证据」抽屉，按异常列出严重度、类型、标题、描述、选择器、截图与原始证据 JSON，并可「查看完整证据」跳转异常详情抽屉。
+7. 失败页保留「查看失败原因」入口：页头「查看失败原因（N）」仅在存在失败时出现，弹窗列出巡检级失败与页面级失败原因，失败原因类型按采集错误文案归类（登录失效／加载超时／网络错误／地址被拒绝／页面崩溃／其他）；新增 `apps/web/src/utils/failure.ts` 与夹具 `scripts/check-failure-types.mjs`。
+8. 同步 UI-SPEC「2.0 修订 2」。
+
+验证：`node scripts/check-failure-types.mjs` 9/9 通过；`npm run typecheck -w @uiai/web` 与 `npm run build -w @uiai/web` 通过；本地 1440/390 实测行序（异常数降序，首行「报表中心」，无异常页面排在末尾）、列顺序与末列「查看证据」、路由列（`/dashboard`、hash 路由 `/login#/workpanel`）、无 HTTP/加载耗时、异常类型标签（实测背景 `rgb(180,35,24)`、文字 `rgb(255,255,255)`，表格与抽屉一致）、证据抽屉（720px／390 全宽）与「查看完整证据」跳转均正常，1440/390 无页面级横向滚动。
+
+## AI 交互发现（阶段 1，2026-11-27）
+
+「发现交互」改为 AI 优先：采集页面可见按钮/链接/Tab（含角色、文案、ref，不含整页表格），脱敏手机号/证件号/邮箱后交给 AI；AI 只能返回 ref、名称、理由，不能返回 selector；服务端按 ref 映射真实选择器，逐个点击验证 URL/弹窗/Tab/文本变化，有效才写入 `PlanState`。
+
+- 新增 `DISCOVERY_AI_ENABLED` 独立开关（默认 true），不影响 `AI_ENABLED` 的巡检/诊断；AI 失败或关闭时回退原规则扫描。
+- `PlanState.reason` 保存 AI 理由，草稿交互行 hover 可见；AI 名称直接作为步骤名。
+- 页面发现（含跳转页）固定 `useAi=false`，避免页面扫描触发多次模型调用。
+- 预览环境实测：更新 `AI_API_KEY` 后 AI 分析成功；真实系统 5 个页面共 47 个候选，AI 选出 3 个交互，验证后新增 1 个页面、4 个交互步骤（含已有「我的患者」），生成草稿 v8。
+
+## AI 交互组：输入/查询/重置/多步（2026-11-27）
+
+按确认口径补齐：固定测试值（姓名“测试”、手机号 13800000000…）+ 允许空结果；查询有 XHR/fetch 即算有效；重置不再被危险词误杀；AI 不设数量上限，按页面交互组返回多步 `fill → click`；分页/关注候选加入采集并强制至少各一条。
+
+- `InteractionStep.type` 增加 `fill` + `value`，runner 先填后点；`PlanState.steps` 最多 5 步，步骤名/值写进计划。
+- 页面元素候选增加输入框（按 placeholder 推导固定测试值）和星标；手动添加也可选输入框。
+- AI 提示要求：筛选必须组合为 fill+click，有分页/关注时必须包含；真实系统 v9 起已出现 `按编号查询患者`、`重置查询条件`、`按手机号查询患者` 等 2 步交互。
+- 待修：关注星标在真实表格里因行数据异步渲染/深层 selector，验证点击仍超时；当前页面未出现分页控件，分页验证尚未在真实系统复测。
+
+## 测试数据写模式（2026-11-27）
+
+按“保留测试数据”口径接入写操作底座：
+
+- `ALLOW_WRITE_INTERACTIONS` 独立开关（本地 `.env=true`，示例默认 false）；写模式下 AI 可选择新增/创建/保存，删除/编辑/审批/支付/退出仍禁止。
+- 测试数据固定规则：姓名/名称 `UITEST_<timestamp>`、编号 `UITEST-<timestamp>`、手机号 `13800000000`；自动创建的数据保留，不自动删除。
+- PlanState 增加 `kind`/`sideEffect`；写交互标记「有副作用」，草稿可人工删除。
+- 弹窗一层、二级页面一层尚未接入，下一步按入口→弹窗内部 / 详情页新页面实现。
+
+## 写模式底座 + 二级页面/弹窗一层（2026-11-27）
+
+- `ALLOW_WRITE_INTERACTIONS`：本地开启，AI 可选新增/创建/保存；删除/编辑/审批/支付仍被拦；测试数据使用 `UITEST_<timestamp>`，保留不自动删除；写状态标 `kind=write/sideEffect=true`。
+- 二级页面：发现队列支持一层下钻，详情页 URL 变化后加入队列继续扫描（最多 5 个二级页），不再递归。
+- 弹窗：入口场景打开 modal/drawer 后，读取弹窗内控件，再调 AI 生成 2 步状态（入口 → 弹窗内动作），最多 3 个内部动作；当前只生成步骤，点击验证仍待补。
+- 真实系统尚未跑写模式/弹窗回归；星标与分页验证仍未闭环。
+
+## 弹窗组合步骤回放（2026-11-27）
+
+弹窗状态不再只是 AI 生成：对每个「入口 → 弹窗内动作」组合重新打开页面、执行入口、执行内部步骤，只有 URL/签名/请求发生变化才写入草稿；失败丢弃并记日志。写操作以请求/页面变化为准，`UITEST_` 数据保留。二级页面队列按一层下钻（最多 5 个详情页），不递归。
+
+尚未在真实系统验证写模式/弹窗回放，避免未经确认批量创建数据。
+
+## 真实写操作受控验证（2026-11-27）
+
+用 `新增患者` 弹窗创建了 `UITEST_<timestamp>` 测试数据（手机号 139...，保留不删）。保存后系统弹出“加入研究项目/加入筛查项目/暂不加入项目”后置弹窗，说明单次“保存”并未结束流程；后续弹窗状态需要把「跳过」纳入步骤，否则执行后仍停在二次弹窗。
+
+## 弹窗组合/二级页面真实验证 & 草稿清理（2026-11-27）
+
+- 修复弹窗遮罩残留：每个场景前先 `about:blank` 再打开目标页；弹窗内部 AI 能拿到 14 个控件并生成组合步骤。
+- 真实 v14 已生成：`新增设备 → 填写设备编号 → 确定 → 跳过继续`（4 步）、`新增患者 → 搜索 → 确定`（3 步）；新增二级页面 `visitproject/add`。
+- 新增「清理重复」：按步骤签名去重、删除被“入口 → 内部动作”覆盖的入口状态、删除只有“新增”没有保存的写状态；v14 从 32 条降到 27 条。
+- 患者档案「新增患者」仍只有入口点击（表单字段多、必填校验未通过），待专项补。

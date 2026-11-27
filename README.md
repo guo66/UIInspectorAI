@@ -25,7 +25,9 @@ req#1「巡检增强」在既有 8 条规则之上新增四类确定性检测（
 ```
 apps/web       Vue 管理平台
 apps/server    Fastify 服务 + 巡检执行器 + 规则引擎 + AI 诊断
+apps/extension Edge MV3 扩展（单页巡检入口）
 packages/shared  Zod Schema / 类型 / 常量（前后端共用）
+packages/browser-collector 页面内 DOM/遮挡采集（插件使用，服务端后续接入）
 scripts/       冒烟测试等辅助脚本
 seed/          阶段 6 演示靶站
 storage/       截图、DOM 快照、报告（运行期生成）
@@ -100,8 +102,9 @@ AI_API_KEY=sk-***
 |---|---|
 | `npm run dev` | 并行启动前后端（开发） |
 | `npm run dev:server` / `npm run dev:web` | 单独启动 |
-| `npm run typecheck` | 三个 workspace 的类型检查 |
+| `npm run typecheck` | 全部 workspace 的类型检查 |
 | `npm run build` | 构建前端生产包 |
+| `npm run build:extension` | 构建 Edge 扩展（输出 `apps/extension/dist`） |
 | `node scripts/smoke-stage1.mjs` | 阶段 1 接口验收（需服务已启动） |
 | `node scripts/smoke-stage2.mjs` | 阶段 2 巡检验收（需服务 + 靶站已启动） |
 | `node scripts/smoke-stage3.mjs` | 阶段 3 规则验收（需服务 + 靶站已启动） |
@@ -115,9 +118,52 @@ AI_API_KEY=sk-***
 | `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-click.mjs` | 点击无响应 R10 冒烟（36 项断言，含安全门与四信号） |
 | `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-submit.mjs` | 表单提交 R12 冒烟（49 项断言，含 M1/M2/M3 三项提交判定用例；M3 覆盖成功文案与 `explicitError` 两面） |
 | `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-req1.mjs --rounds 3` | 四类能力聚合回归：一次跑通 R9~R12 并做 3 轮签名比对 |
+| `SMOKE_BASE=… EXTENSION_TOKEN=… SMOKE_TARGET_URL=… node scripts/smoke-adhoc.mjs` | 插件单页巡检冒烟（15 项断言） |
+| `SMOKE_BASE=… MOCK_BASE=… EXTENSION_TOKEN=… node scripts/smoke-full-session.mjs` | 插件登录态全量巡检冒烟（12 项断言） |
+| `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-plan.mjs` | 巡检方案版本/执行绑定冒烟（12 项断言） |
+| `SMOKE_BASE=… MOCK_BASE=… node scripts/smoke-plan-discovery.mjs` | 页面发现→草稿→激活→按方案执行冒烟（11 项断言） |
 | `node scripts/seed-demo.mjs` | 准备演示数据（创建一个项目并跑完整巡检） |
 | `node scripts/reset-data.mjs [--all]` | 清理巡检数据与产物（`--all` 连项目一起清） |
 | `npm run test` | 规则引擎 + AI 层单元测试（Vitest） |
+
+## 浏览器插件：单页巡检（P0）
+
+开发/测试在任意已登录页面点一下插件，即可采集当前页并交给本地服务跑 12 条规则，无需配置选择器。
+
+1. 启动后端：`npm run start:server`（或 `npm run dev`）。
+2. 构建扩展：`npm run build:extension`。
+3. Edge 打开 `edge://extensions` → 开启“开发人员模式” → “加载解压缩的扩展” → 选择 `apps/extension/dist`。更新扩展代码后需点一次“重新加载”；全量巡检需要“读取 Cookie”权限，首次会提示，选允许。
+4. 打开目标页面，点击工具栏里的 UI Inspector AI 图标。首次在该站点巡检会申请站点权限并重载一次页面，以便完整采集 Console 与首屏请求。
+5. 在弹窗里填写服务地址（默认 `http://127.0.0.1:3001`）、连接 token（后端启动日志或 `data/extension-token`）、管理平台地址。
+6. 点“开始巡检”；结果可复制为缺陷描述，或跳转管理平台查看证据。
+7. 窗口下方「全量巡检」可用当前登录态跑该项目全部页面：Cookie 与 localStorage 只在任务内存中使用，默认 10 分钟未开始即按过期处理。
+
+约束与已知边界：
+
+- 单页巡检按采集时的视口判定；当前没有与 1440×900 基线做视觉比对，报告会标“视觉比对未执行”。
+- 单页不自动点击，因此 R10 点击无响应、R12 表单提交无结论。
+- 全量巡检复用项目现有 `routes`，还没有方案（Plan）编辑与发现；页面清单仍在管理平台维护。
+- 首次授权后该站点会保留轻量采集脚本（MAIN 世界 + 隔离世界），用于后续直接巡检；不再需要时可在 `edge://extensions` 的站点访问中移除。
+- 插件通过 `X-UIAI-EXT-TOKEN` 访问 `/api/extension/*`，服务端只监听本机；`EXTENSION_ENABLED=false` 可整体关闭该通道。
+
+## 巡检方案（Plan）
+
+每个项目有一条可版本化的巡检方案，全量巡检执行的是方案快照，而不是运行时的最新页面清单。
+
+- 项目保存时，若页面路径/名称变化，服务端自动生成新版本并激活；旧版本归档。
+- 方案页面带稳定身份 `canonical`：去掉查询串、把数字/UUID/长十六进制段归一为 `:id`，保留 hash 路由；同 canonical 只保留首条，避免 `/orders/1` 与 `/orders/2` 重复巡检。
+- 「发现页面」按项目登录配置只读扫描首页链接、菜单展开，并在页面上点击安全按钮补齐**点击后 URL 变化**的跳转页；结果与现有 `routes` 合并去重，生成草稿。
+- 「发现交互」在当前草稿/方案页面上扫描同 URL 的状态（弹窗、Tab、查询结果等），每个状态记录到达步骤并随方案冻结；执行时每个状态生成一条页面结果，视觉基线暂不比对状态变体。
+- 「发现交互」优先让 AI 从页面元素清单中挑选值得巡检的交互并命名，服务端逐个点击验证后写入草稿；筛选类交互会组成「填写输入框 → 点击查询」多步，固定测试值、允许空结果；AI 未启用/失败时自动回退规则扫描。
+- 分页和关注/收藏候选会单独加入；分页/星标的真实点击验证仍在完善。
+- 草稿展开行把每个交互列成「点击「我的患者」」这样的步骤行，可启停/删除；「+ 添加交互」通过「选择页面元素」从当前页面按钮/链接/Tab 中选，直接生成独立交互，不需要业务用户写 `#selector`；页面顺序步骤收进「高级」，工程师可在那里改真实选择器。
+- 发现只读：跳过退出/删除/新增/保存/提交/审批/支付/下载等危险文案，单次最多 5 个页面 × 4 个控件，结果同样落草稿、人工确认后激活。
+- 激活方案时服务端会把项目 `routes` 与交互配置同步为方案内容，避免之后保存项目时用旧 routes/步骤覆盖方案；全量任务始终按激活方案执行。
+- 交互步骤随方案冻结：草稿内可给每页增删步骤、切换「允许提交」；项目表单的「巡检增强」保存时也会生成新方案版本。方案历史回切会恢复当时的步骤与提交开关。
+- 巡检任务记录 `planId`/`planVersion`，任务详情显示「方案 vN」；执行中不改读最新方案。
+- 编辑项目弹窗的「巡检方案」页签可查看当前方案、页面身份、历史版本，并手动激活旧版本。
+
+**限制**：页面发现只做首页链接扫描 + 最多 15 次菜单点击，仍可能漏掉懒加载/需多级悬停的入口；交互发现只支持单步到达的同 URL 状态，多步流程和状态变体的视觉基线暂不支持；查询参数目前全部剥离，依赖 query 区分页面的系统需等白名单参数；每页最多 5 步、全方案最多 25 步。
 
 ## 关键配置（`.env`）
 
@@ -127,8 +173,12 @@ AI_API_KEY=sk-***
 | `CONFIG_SECRET` | 项目密码加密密钥（AES-256-GCM），生产必须替换 |
 | `AI_ENABLED` | 关闭后巡检与规则检测照常运行 |
 | `AI_PROVIDER` | `mock` / `deepseek` / `openai`（后两者为 OpenAI 兼容接口） |
-| `AI_API_KEY` | AI 密钥，为空时诊断自动降级，不影响巡检 |
+| `AI_API_KEY` | AI 密钥，为空时诊断/交互发现自动降级，不影响巡检 |
+| `DISCOVERY_AI_ENABLED` | AI 交互发现独立开关，默认 `true`；关闭后退化为规则扫描 |
 | `BROWSER_CHANNEL` | 默认 `msedge`；改为 `chromium` 需先 `npx playwright install chromium` |
+| `EXTENSION_ENABLED` | 默认 `true`；关闭后不注册 `/api/extension/*` |
+| `EXTENSION_TOKEN` | 插件连接 token；为空时自动生成到 `data/extension-token` |
+| `EXTENSION_SESSION_TTL_MS` | 插件登录态在队列中的最长等待，默认 `600000` |
 
 ## 设计约束
 

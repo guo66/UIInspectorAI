@@ -14,8 +14,9 @@
     "dev:web": "npm run dev -w @uiai/web",
     "start:server": "npm run start -w @uiai/server",
     "build": "npm run build -w @uiai/web",
+    "build:extension": "npm run build -w @uiai/extension",
     "test": "npm run test -w @uiai/server",
-    "typecheck": "npm run typecheck -w @uiai/shared && npm run typecheck -w @uiai/server && npm run typecheck -w @uiai/web"
+    "typecheck": "npm run typecheck -w @uiai/shared && npm run typecheck -w @uiai/browser-collector && npm run typecheck -w @uiai/server && npm run typecheck -w @uiai/web && npm run typecheck -w @uiai/extension"
   },
   "devDependencies": {
     "npm-run-all2": "^7.0.2",

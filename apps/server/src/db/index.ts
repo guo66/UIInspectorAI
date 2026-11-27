@@ -7,7 +7,7 @@ import { logger } from '../lib/logger.js';
 let instance: Database.Database | null = null;
 
 /** 当前数据库结构版本；提升时在 runMigrations 中补对应步骤 */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 5;
 
 /**
  * 存量库补列清单：schema.sql 的 CREATE TABLE IF NOT EXISTS 不给已存在的表加列，
@@ -16,11 +16,31 @@ const SCHEMA_VERSION = 2;
 const COLUMN_MIGRATIONS: { table: string; columns: Record<string, string> }[] = [
   {
     table: 'projects',
-    columns: { interaction_config: 'TEXT', api_expectations: 'TEXT', visual_config: 'TEXT' },
+    columns: {
+      interaction_config: 'TEXT',
+      api_expectations: 'TEXT',
+      visual_config: 'TEXT',
+      active_plan_id: 'TEXT',
+    },
   },
   {
     table: 'page_results',
-    columns: { interaction_log: 'TEXT', visual_diff: 'TEXT' },
+    columns: {
+      interaction_log: 'TEXT',
+      visual_diff: 'TEXT',
+      viewport_width: 'INTEGER',
+      viewport_height: 'INTEGER',
+      capture_source: 'TEXT',
+    },
+  },
+  {
+    table: 'inspections',
+    columns: {
+      kind: "TEXT NOT NULL DEFAULT 'full'",
+      session_source: 'TEXT',
+      plan_id: 'TEXT',
+      plan_version: 'INTEGER',
+    },
   },
 ];
 

@@ -53,7 +53,10 @@
       <el-table v-else :data="inspections" row-key="id">
         <el-table-column label="项目" :min-width="compact ? 150 : 180" :fixed="compact ? false : 'left'">
           <template #default="{ row }">
-            <span class="truncate" :title="row.projectName ?? ''">{{ row.projectName ?? '-' }}</span>
+            <div class="project-cell">
+              <span class="truncate" :title="row.projectName ?? ''">{{ row.projectName ?? '-' }}</span>
+              <el-tag v-if="row.kind === 'adhoc'" size="small" type="info" effect="plain">单页</el-tag>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="110">
@@ -271,5 +274,12 @@ onBeforeUnmount(stopPolling);
 
 .progress-card {
   margin-bottom: var(--uiai-space-5);
+}
+
+.project-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 </style>

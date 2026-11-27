@@ -32,6 +32,20 @@ export const projectsApi = {
   remove: (id: string) => http.delete(`/projects/${id}`),
 };
 
+export interface ElementCandidate {
+  selector: string;
+  label: string;
+  role: string;
+  text: string;
+  action: 'click' | 'fill';
+  value?: string;
+}
+
+export const elementsApi = {
+  list: (projectId: string, path: string) =>
+    http.post<ElementCandidate[]>(`/projects/${projectId}/element-candidates`, { path }, { timeout: 30000 }),
+};
+
 export const baselinesApi = {
   list: (projectId: string) => http.get<VisualBaselineDto[]>(`/projects/${projectId}/baselines`),
   /** 用同项目某次巡检的成功页截图覆盖该路由基线；覆盖写，可幂等重试 */

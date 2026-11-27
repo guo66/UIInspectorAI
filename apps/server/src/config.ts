@@ -46,6 +46,16 @@ const EnvSchema = z.object({
   VISUAL_COMPARE_ENABLED: boolish(true),
   /** req#1：运行期单页交互步骤硬上限，取配置与环境的较小值 */
   INTERACTION_MAX_STEPS_PER_PAGE: z.coerce.number().int().min(1).max(25).default(5),
+  /** 浏览器插件通道：关闭后 /api/extension/* 不注册 */
+  EXTENSION_ENABLED: boolish(true),
+  /** 插件 token；为空时首次启动自动生成并写入 data/extension-token */
+  EXTENSION_TOKEN: z.string().optional().default(''),
+  /** 插件登录态在队列中的最长等待时间，超时按会话过期处理 */
+  EXTENSION_SESSION_TTL_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(600_000),
+  /** AI 交互发现：只影响“发现交互”，与巡检/诊断的 AI_ENABLED 独立 */
+  DISCOVERY_AI_ENABLED: boolish(true),
+  /** 测试环境写操作：允许新增/保存并保留 UITEST_ 数据；删除仍禁止 */
+  ALLOW_WRITE_INTERACTIONS: boolish(false),
 });
 
 const parsed = EnvSchema.safeParse(process.env);
@@ -94,6 +104,15 @@ export const config = {
     interactionEnabled: raw.INTERACTION_ENABLED,
     visualCompareEnabled: raw.VISUAL_COMPARE_ENABLED,
     maxStepsPerPage: raw.INTERACTION_MAX_STEPS_PER_PAGE,
+  },
+  extension: {
+    enabled: raw.EXTENSION_ENABLED,
+    token: raw.EXTENSION_TOKEN.trim(),
+    sessionTtlMs: raw.EXTENSION_SESSION_TTL_MS,
+  },
+  discoveryAi: {
+    enabled: raw.DISCOVERY_AI_ENABLED,
+    writeEnabled: raw.ALLOW_WRITE_INTERACTIONS,
   },
 } as const;
 

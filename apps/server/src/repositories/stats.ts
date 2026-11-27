@@ -8,12 +8,21 @@ export function getOverviewStats(): OverviewStats {
   const one = <T>(sql: string): T => db.prepare(sql).get() as T;
 
   const projectCount = one<{ c: number }>('SELECT COUNT(*) AS c FROM projects').c;
-  const inspectionCount = one<{ c: number }>('SELECT COUNT(*) AS c FROM inspections').c;
-  const issueCount = one<{ c: number }>('SELECT COUNT(*) AS c FROM issues').c;
-  const highIssueCount = one<{ c: number }>("SELECT COUNT(*) AS c FROM issues WHERE severity = 'high'").c;
+  // 单页巡检（adhoc）是临时抽查，不计入趋势与健康度
+  const inspectionCount = one<{ c: number }>("SELECT COUNT(*) AS c FROM inspections WHERE kind = 'full'").c;
+  const issueCount = one<{ c: number }>(
+    "SELECT COUNT(*) AS c FROM issues WHERE inspection_id IN (SELECT id FROM inspections WHERE kind = 'full')",
+  ).c;
+  const highIssueCount = one<{ c: number }>(
+    "SELECT COUNT(*) AS c FROM issues WHERE severity = 'high' AND inspection_id IN (SELECT id FROM inspections WHERE kind = 'full')",
+  ).c;
 
   const severityRows = db
-    .prepare('SELECT severity, COUNT(*) AS count FROM issues GROUP BY severity')
+    .prepare(
+      `SELECT severity, COUNT(*) AS count FROM issues
+       WHERE inspection_id IN (SELECT id FROM inspections WHERE kind = 'full')
+       GROUP BY severity`,
+    )
     .all() as { severity: string; count: number }[];
 
   const severityMap = new Map(severityRows.map((row) => [row.severity, row.count]));
@@ -23,7 +32,7 @@ export function getOverviewStats(): OverviewStats {
     inspectionCount,
     issueCount,
     highIssueCount,
-    recentInspections: listInspections({ limit: 5 }),
+    recentInspections: listInspections({ limit: 5, kind: 'full' }),
     severityDistribution: (['high', 'medium', 'low'] as const).map((severity) => ({
       severity,
       count: severityMap.get(severity) ?? 0,

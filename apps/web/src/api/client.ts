@@ -1,4 +1,4 @@
-import axios, { type AxiosResponse } from 'axios';
+import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import { ElMessage } from 'element-plus';
 import type { ApiResponse } from '@shared';
 
@@ -36,8 +36,8 @@ export const http = {
     const res = await instance.get<ApiResponse<T>>(url, { params });
     return pick(res.data);
   },
-  post: async <T>(url: string, data?: unknown): Promise<T> => {
-    const res = await instance.post<ApiResponse<T>>(url, data);
+  post: async <T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> => {
+    const res = await instance.post<ApiResponse<T>>(url, data, config);
     return pick(res.data);
   },
   put: async <T>(url: string, data?: unknown): Promise<T> => {

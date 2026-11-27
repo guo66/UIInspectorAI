@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["chrome"],
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@uiai/shared": ["../../packages/shared/src/index.ts"],
+      "@uiai/browser-collector": ["../../packages/browser-collector/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "build.mjs"]
+}

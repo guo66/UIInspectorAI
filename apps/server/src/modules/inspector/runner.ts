@@ -1,9 +1,12 @@
-import { randomUUID } from 'node:crypto';
+﻿import { randomUUID } from 'node:crypto';
+import type { PlanPage, StorageState } from '@uiai/shared';
 import { writeStorageFile } from '../../lib/storage.js';
 import { config } from '../../config.js';
 import { logger } from '../../lib/logger.js';
+import { noInspectionTarget } from '../../lib/errors.js';
 import { resolveRouteUrl, assertUrlAllowed } from '../../lib/security.js';
 import { getProjectCredential, getProjectOrThrow } from '../../repositories/projects.js';
+import { ensureActivePlan } from '../../repositories/plans.js';
 import {
   createInspection,
   createPageResult,
@@ -30,13 +33,84 @@ import { runWithConcurrency } from '../../lib/concurrency.js';
  * 巡检任务队列：进程内串行执行（MVP 不做分布式调度）。
  * 单进程同时只跑一个巡检，页面之间也串行，保证采集稳定性。
  */
-const queue: string[] = [];
+interface InspectionTarget {
+  path: string;
+  name: string;
+  steps: PlanPage['steps'];
+  stateId?: string;
+  stateName?: string;
+}
+
+interface InspectionJob {
+  id: string;
+  /** 任务开始时冻结的方案目标；一个页面状态也是一条目标 */
+  pages: InspectionTarget[];
+  submitEnabled: boolean;
+  /** 插件导入的登录态；只在内存中，任务结束或超时即丢弃 */
+  storageState?: StorageState;
+  queuedAt: number;
+}
+
+function buildTargets(pages: PlanPage[]): InspectionTarget[] {
+  return pages
+    .filter((page) => page.enabled)
+    .flatMap((page) => [
+      { path: page.path, name: page.name, steps: page.steps },
+      ...page.states
+        .filter((state) => state.enabled)
+        .map((state) => ({
+          path: page.path,
+          name: page.name,
+          steps: state.steps,
+          stateId: state.id,
+          stateName: state.name,
+        })),
+    ]);
+}
+
+const queue: InspectionJob[] = [];
 let draining = false;
 
 export function startInspection(projectId: string): string {
   const project = getProjectOrThrow(projectId);
-  const inspection = createInspection(project.id, project.routes.length, project.aiEnabled);
-  queue.push(inspection.id);
+  const plan = ensureActivePlan(project.id, project.routes, project.interactionConfig);
+  const pages = buildTargets(plan.plan.pages);
+  if (pages.length === 0) throw noInspectionTarget();
+
+  const inspection = createInspection({
+    projectId: project.id,
+    totalPages: pages.length,
+    aiEnabled: project.aiEnabled,
+    planId: plan.id,
+    planVersion: plan.revision,
+  });
+  queue.push({ id: inspection.id, pages, submitEnabled: plan.plan.submitEnabled, queuedAt: Date.now() });
+  void drain();
+  return inspection.id;
+}
+
+/** 用插件导出的登录态发起全量巡检：跳过表单登录，直接注入 storageState */
+export function startInspectionWithSession(projectId: string, storageState: StorageState): string {
+  const project = getProjectOrThrow(projectId);
+  const plan = ensureActivePlan(project.id, project.routes, project.interactionConfig);
+  const pages = buildTargets(plan.plan.pages);
+  if (pages.length === 0) throw noInspectionTarget();
+
+  const inspection = createInspection({
+    projectId: project.id,
+    totalPages: pages.length,
+    aiEnabled: project.aiEnabled,
+    sessionSource: 'extension',
+    planId: plan.id,
+    planVersion: plan.revision,
+  });
+  queue.push({
+    id: inspection.id,
+    pages,
+    submitEnabled: plan.plan.submitEnabled,
+    storageState,
+    queuedAt: Date.now(),
+  });
   void drain();
   return inspection.id;
 }
@@ -46,14 +120,26 @@ async function drain(): Promise<void> {
   draining = true;
   try {
     while (queue.length > 0) {
-      const id = queue.shift();
-      if (!id) break;
+      const job = queue.shift();
+      if (!job) break;
       try {
-        await runInspection(id);
+        const expired =
+          job.storageState !== undefined && Date.now() - job.queuedAt > config.extension.sessionTtlMs;
+        if (expired) {
+          finishInspection(job.id, {
+            status: 'failed',
+            passed: 0,
+            failed: 0,
+            error: 'SESSION_EXPIRED：登录态在队列中等待过久，请重新导入',
+          });
+          logger.warn({ inspectionId: job.id }, '插件登录态已过期，跳过任务');
+          continue;
+        }
+        await runInspection(job);
       } catch (err) {
-        logger.error({ err, inspectionId: id }, '巡检任务执行异常');
+        logger.error({ err, inspectionId: job.id }, '巡检任务执行异常');
         try {
-          finishInspection(id, { status: 'failed', passed: 0, failed: 0, error: (err as Error).message });
+          finishInspection(job.id, { status: 'failed', passed: 0, failed: 0, error: (err as Error).message });
         } catch {
           /* 数据库也可能不可用，忽略 */
         }
@@ -65,7 +151,8 @@ async function drain(): Promise<void> {
 }
 
 /** 执行一次完整巡检 */
-async function runInspection(inspectionId: string): Promise<void> {
+async function runInspection(job: InspectionJob): Promise<void> {
+  const inspectionId = job.id;
   const inspection = getInspectionOrThrow(inspectionId);
   const project = getProjectOrThrow(inspection.projectId);
   const credential = getProjectCredential(project.id);
@@ -78,10 +165,17 @@ async function runInspection(inspectionId: string): Promise<void> {
     loginConfig: (credential.loginConfig as LoginInput['loginConfig']) ?? null,
   };
 
-  const routes = project.routes;
+  const routes = job.pages;
   markRunning(inspectionId);
   logger.info(
-    { inspectionId, project: project.name, pages: routes.length, aiEnabled: project.aiEnabled },
+    {
+      inspectionId,
+      project: project.name,
+      pages: routes.length,
+      aiEnabled: project.aiEnabled,
+      sessionSource: job.storageState ? 'extension' : project.loginType,
+      planVersion: inspection.planVersion,
+    },
     '巡检开始',
   );
 
@@ -90,31 +184,37 @@ async function runInspection(inspectionId: string): Promise<void> {
   let context: Awaited<ReturnType<typeof createContext>> | null = null;
 
   try {
-    context = await createContext();
-    await applyCookies(context, loginInput);
+    context = await createContext(job.storageState);
+    if (!job.storageState) await applyCookies(context, loginInput);
 
     let page = await context.newPage();
     page.setDefaultTimeout(config.browser.navTimeoutMs);
 
-    const loginResult = await login(page, loginInput);
-    if (!loginResult.ok) {
-      const reason = `自动登录失败：${loginResult.reason ?? '未知原因'}`;
-      logger.warn({ inspectionId, reason }, '巡检中止');
-      finishInspection(inspectionId, { status: 'failed', passed: 0, failed: routes.length, error: reason });
-      return;
+    if (job.storageState) {
+      // 不做额外登录页判定：部分系统的已登录路由也在 /login#/...，按路径会误杀
+      logger.info({ inspectionId }, '插件登录态已注入');
+    } else {
+      const loginResult = await login(page, loginInput);
+      if (!loginResult.ok) {
+        const reason = `自动登录失败：${loginResult.reason ?? '未知原因'}`;
+        logger.warn({ inspectionId, reason }, '巡检中止');
+        finishInspection(inspectionId, { status: 'failed', passed: 0, failed: routes.length, error: reason });
+        return;
+      }
+      logger.info({ inspectionId, loginMs: loginResult.elapsedMs }, '自动登录成功');
     }
-    logger.info({ inspectionId, loginMs: loginResult.elapsedMs }, '自动登录成功');
 
     for (let index = 0; index < routes.length; index += 1) {
       const route = routes[index];
-      setCurrentPage(inspectionId, route.name, index);
+      const pageLabel = route.stateName ? `${route.name} · ${route.stateName}` : route.name;
+      setCurrentPage(inspectionId, pageLabel, index);
       const url = resolveRouteUrl(project.baseUrl, route.path);
 
       const collectors = attachCollectors(page);
       const startedAt = Date.now();
 
       try {
-        assertUrlAllowed(url, `页面「${route.name}」`);
+        assertUrlAllowed(url, `页面「${pageLabel}」`);
 
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: config.browser.navTimeoutMs });
         // SPA 常驻请求会阻塞 networkidle，因此只做有限等待
@@ -123,53 +223,73 @@ async function runInspection(inspectionId: string): Promise<void> {
         // 结算 XHR/fetch 响应体（≤2s）：超时或不可读只标记样本，不影响页面结果
         await collectors.settleApiBodies();
 
+        const executeSteps = async (): Promise<InteractionStepLog[]> => {
+          try {
+            const interaction = await runInteractionSteps({
+              page,
+              pageUrl: url,
+              routePath: route.path,
+              projectRoutePaths: routes.map((item) => item.path),
+              interactionConfig: { version: 1, submitEnabled: job.submitEnabled, steps: route.steps },
+              interactionEnabled: config.enhancement.interactionEnabled,
+              maxStepsPerPage: Math.min(config.enhancement.maxStepsPerPage, INTERACTION_MAX_STEPS_PER_PAGE),
+              getRequestCount: collectors.apiRequestCount,
+              networkLog: collectors.networkLog,
+              // 存量配置引用已删除页面时只在首屏记录一次 route_unmatched，避免每页重复
+              includeUnmatchedSteps: index === 0,
+            });
+            if (interaction.log.length > 0) {
+              // 点击可能触发新的 XHR/fetch：再结算一次响应体，让 R8/R11 覆盖交互触发的接口异常
+              await collectors.settleApiBodies();
+            }
+            return interaction.log;
+          } catch (err) {
+            logger.warn({ err, route: pageLabel }, '交互执行整体失败，已跳过该环节');
+            return [];
+          }
+        };
+
+        // 状态变体先到达目标状态，再采集 DOM/截图；普通页面在采集后执行步骤
+        let interactionLog = route.stateId ? await executeSteps() : [];
+        if (route.stateId) await page.waitForTimeout(300);
+
         const loadMs = Date.now() - startedAt;
         const domSummary = await collectDomSummary(page);
         const overlaps = await probeOverlaps(page).catch(() => []);
         const pageResultId = randomUUID();
         const artifacts = await captureArtifacts(page, inspectionId, pageResultId);
 
-        // 视觉比对：只测量不归因；任何失败降级为 skipped，不影响页面结果
-        let visualDiff = await runVisualCompare({
-          context,
-          projectId: project.id,
-          routePath: route.path,
-          routeName: route.name,
-          inspectionId,
-          pageResultId,
-          screenshotRelPath: artifacts.screenshot,
-          visualConfig: project.visualConfig,
-        });
+        // 状态变体复用同一 path，视觉基线无法区分，先跳过比对
+        const viewport = page.viewportSize() ?? { width: 1440, height: 900 };
+        let visualDiff = route.stateId
+          ? {
+              status: 'skipped' as const,
+              reason: 'state_variant',
+              width: viewport.width,
+              height: viewport.height,
+              diffPixels: 0,
+              ratio: 0,
+              clusters: [],
+              threshold: project.visualConfig.threshold,
+              pixelTolerance: project.visualConfig.pixelTolerance,
+            }
+          : await runVisualCompare({
+              context,
+              projectId: project.id,
+              routePath: route.path,
+              routeName: pageLabel,
+              inspectionId,
+              pageResultId,
+              screenshotRelPath: artifacts.screenshot,
+              visualConfig: project.visualConfig,
+            });
 
-        // 交互步骤：安全门 → 点击 → 四信号采集；任何失败只降级该环节，不影响页面结果
-        let interactionLog: InteractionStepLog[] = [];
-        try {
-          const interaction = await runInteractionSteps({
-            page,
-            pageUrl: url,
-            routePath: route.path,
-            projectRoutePaths: routes.map((item) => item.path),
-            interactionConfig: project.interactionConfig,
-            interactionEnabled: config.enhancement.interactionEnabled,
-            maxStepsPerPage: Math.min(config.enhancement.maxStepsPerPage, INTERACTION_MAX_STEPS_PER_PAGE),
-            getRequestCount: collectors.apiRequestCount,
-            networkLog: collectors.networkLog,
-            // 存量配置引用已删除页面时只在首屏记录一次 route_unmatched，避免每页重复
-            includeUnmatchedSteps: index === 0,
-          });
-          interactionLog = interaction.log;
-          if (interaction.log.length > 0) {
-            // 点击可能触发新的 XHR/fetch：再结算一次响应体，让 R8/R11 覆盖交互触发的接口异常
-            await collectors.settleApiBodies();
-          }
-        } catch (err) {
-          logger.warn({ err, route: route.name }, '交互执行整体失败，已跳过该环节');
-        }
+        if (!route.stateId) interactionLog = await executeSteps();
 
         // 规则检测：纯函数，不依赖 AI；单条规则抛错已在执行器内隔离
         const rawIssues = runRules({
           url,
-          routeName: route.name,
+          routeName: pageLabel,
           viewport: page.viewportSize() ?? { width: 1440, height: 900 },
           loadMs,
           domSummary,
@@ -191,7 +311,7 @@ async function runInspection(inspectionId: string): Promise<void> {
           id: pageResultId,
           inspectionId,
           url,
-          routeName: route.name,
+          routeName: pageLabel,
           status: 'success',
           httpStatus: collectors.mainStatus(),
           loadMs,
@@ -202,6 +322,8 @@ async function runInspection(inspectionId: string): Promise<void> {
           domSummary,
           visualDiff,
           interactionLog,
+          viewport: page.viewportSize() ?? undefined,
+          captureSource: 'playwright',
           error: null,
           seq: index,
         });
@@ -221,7 +343,7 @@ async function runInspection(inspectionId: string): Promise<void> {
         }
 
         logger.info(
-          { inspectionId, route: route.name, loadMs, nodes: domSummary.nodeCount, issues: issues.length },
+          { inspectionId, route: pageLabel, loadMs, nodes: domSummary.nodeCount, issues: issues.length },
           '页面采集完成',
         );
       } catch (err) {
@@ -231,7 +353,7 @@ async function runInspection(inspectionId: string): Promise<void> {
           id: randomUUID(),
           inspectionId,
           url,
-          routeName: route.name,
+          routeName: pageLabel,
           status: 'failed',
           httpStatus: null,
           loadMs: Date.now() - startedAt,
@@ -240,10 +362,12 @@ async function runInspection(inspectionId: string): Promise<void> {
           consoleLog: collectors.consoleLog,
           networkLog: collectors.networkLog,
           domSummary: null,
+          viewport: page.viewportSize() ?? undefined,
+          captureSource: 'playwright',
           error: message,
           seq: index,
         });
-        logger.warn({ inspectionId, route: route.name, message }, '页面采集失败（不中断任务）');
+        logger.warn({ inspectionId, route: pageLabel, message }, '页面采集失败（不中断任务）');
 
         // 失败后重建页面，避免残留的挂起导航影响后续页面
         await page.close().catch(() => undefined);

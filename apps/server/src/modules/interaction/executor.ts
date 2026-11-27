@@ -411,6 +411,37 @@ export async function runInteractionSteps(input: RunInteractionInput): Promise<R
     const urlBefore = page.url();
     const startedAt = Date.now();
 
+    // 填写步骤：写入固定测试值，不点击；后续步骤（如查询）在同一页面继续执行
+    if (step.type === 'fill') {
+      try {
+        await page.locator(step.selector).first().fill(step.value ?? '', {
+          timeout: Math.min(timeoutMs, CLICK_TIMEOUT_CAP_MS),
+        });
+      } catch (err) {
+        await page.evaluate(STOP_SCRIPT).catch(() => undefined);
+        log.push(skipped(step, index, 'click_failed', { bbox, elementText }));
+        logger.warn({ err, selector: step.selector, routePath }, '交互步骤填写失败，已跳过');
+        continue;
+      }
+      const signals = await readSignals(page, urlBefore, requestsBefore, getRequestCount);
+      await page.evaluate(STOP_SCRIPT).catch(() => undefined);
+      log.push({
+        ...entryOf(step, index),
+        outcome: expected(signals, step.expect) ? 'responded' : 'no-response',
+        signals,
+        durationMs: Date.now() - startedAt,
+        bbox,
+        elementText,
+        expect: step.expect ?? 'any',
+        timeoutMs,
+      });
+      if (signals.routeChanged) {
+        navigated = true;
+        break;
+      }
+      continue;
+    }
+
     // 提交类步骤：复用同一套安全门与观察器，点击后在窗口内采集请求/响应/反馈。
     // 判定（S1~S7 → 缺陷）在 rules/formSubmit.ts，本处只产出事实与结论。
     if (step.type === 'submit') {

@@ -143,6 +143,11 @@ export const InspectionDtoSchema = z.object({
   projectId: IdSchema,
   projectName: z.string().optional(),
   status: InspectionStatusSchema,
+  /** full=方案/路由全量巡检；adhoc=插件单页巡检 */
+  kind: z.enum(['full', 'adhoc']).default('full'),
+  /** 执行时冻结的方案 */
+  planId: z.string().nullable().optional(),
+  planVersion: z.number().int().nonnegative().nullable().optional(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   totalPages: z.number().int().nonnegative(),
@@ -232,6 +237,10 @@ export const DomSummarySchema = z.object({
       selector: z.string().optional(),
       left: z.number(),
       right: z.number(),
+      /** 元素自身承载可见内容（文字/图片/表单控件）；纯装饰容器为 false */
+      hasContent: z.boolean().optional(),
+      /** 超出部分能通过横向滚动条查看（滚动容器或表格联动滚动）；为 true 时不算异常 */
+      reachableByScroll: z.boolean().optional(),
     }),
   ),
   mainArea: z
@@ -245,6 +254,26 @@ export const BBoxSchema = z.object({
   width: z.number(),
   height: z.number(),
 });
+
+/** 元素遮挡候选：由页面内采集产出，规则层只消费 */
+export const OverlapCandidateSchema = z.object({
+  selector: z.string(),
+  tag: z.string(),
+  text: z.string(),
+  coveredBy: z.object({
+    selector: z.string(),
+    tag: z.string(),
+    text: z.string(),
+    position: z.string(),
+    zIndex: z.string(),
+  }),
+  bbox: BBoxSchema,
+  /** 覆盖者属于通知/弹出类浮层时给出类型；非浮层为 null */
+  coveringKind: z.string().nullable().optional(),
+  /** 遮挡发生在同一表格布局内（表体滚动、固定列/表头压住单元格），属正常滚动表现 */
+  tableLayout: z.boolean().optional(),
+});
+export type OverlapCandidate = z.infer<typeof OverlapCandidateSchema>;
 
 export const PageResultDtoSchema = z.object({
   id: IdSchema,
@@ -262,6 +291,10 @@ export const PageResultDtoSchema = z.object({
   visualDiff: VisualDiffSchema.nullable().optional(),
   /** req#1：交互步骤执行记录；未执行交互（含全局关闭/未配置）为空数组 */
   interactionLog: InteractionLogSchema.optional(),
+  /** 采集视口；插件单页巡检记录实际视口，存量数据为空 */
+  viewport: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).nullable().optional(),
+  /** 采集来源：Playwright 全量或浏览器插件 */
+  captureSource: z.enum(['playwright', 'extension']).nullable().optional(),
 });
 
 /* -------------------------------- 视觉基线 -------------------------------- */

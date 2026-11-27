@@ -40,7 +40,7 @@ async function callOnce(messages: ChatMessage[]): Promise<ChatResult> {
         model: config.ai.model,
         messages,
         temperature: 0.2,
-        max_tokens: 900,
+        max_tokens: 1800,
         response_format: { type: 'json_object' },
       }),
       signal: controller.signal,

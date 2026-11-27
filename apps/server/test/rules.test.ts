@@ -143,6 +143,64 @@ describe('规则引擎', () => {
       expect(typesOf(issues)).toContain('overflow');
       expect(typesOf(issues)).not.toContain('out-of-viewport');
     });
+
+    it('表格内可横向滚动查看的内容不报（表头/表体联动滚动）', () => {
+      const issues = runRules(
+        ctx({
+          domSummary: baseDom({
+            overflowElements: [
+              { tag: 'table', selector: 'div.ant-table-header > table', left: 214, right: 2534, hasContent: true, reachableByScroll: true },
+              { tag: 'col', selector: 'colgroup > col', left: 1314, right: 1464, hasContent: false },
+              { tag: 'th', selector: '.ant-table-thead > tr > th', left: 1314, right: 1464, hasContent: true, reachableByScroll: true },
+            ],
+          }),
+        }),
+      );
+      expect(typesOf(issues)).not.toContain('out-of-viewport');
+    });
+
+    it('滚动容器祖先内的溢出内容不报', () => {
+      const issues = runRules(
+        ctx({
+          domSummary: baseDom({
+            overflowElements: [
+              { tag: 'span', selector: '.scroller > span', left: 1200, right: 1800, hasContent: true, reachableByScroll: true },
+            ],
+          }),
+        }),
+      );
+      expect(typesOf(issues)).not.toContain('out-of-viewport');
+    });
+
+    it('纯装饰容器被裁切不报（无文字/图片/控件）', () => {
+      const issues = runRules(
+        ctx({
+          domSummary: baseDom({
+            overflowElements: [
+              { tag: 'div', cls: 'bgContainer', selector: '.bgContainer', left: 679, right: 1504, hasContent: false },
+            ],
+          }),
+        }),
+      );
+      expect(typesOf(issues)).not.toContain('out-of-viewport');
+    });
+
+    it('同一页面里只报真正被裁切的内容元素', () => {
+      const issues = runRules(
+        ctx({
+          domSummary: baseDom({
+            overflowElements: [
+              { tag: 'div', cls: 'decor', selector: '.decor', left: 0, right: 1600, hasContent: false },
+              { tag: 'th', selector: '.ant-table-thead > tr > th', left: 1314, right: 1464, hasContent: true, reachableByScroll: true },
+              { tag: 'div', id: 'wide-banner', selector: '#wide-banner', left: 8, right: 2208, hasContent: true, reachableByScroll: false },
+            ],
+          }),
+        }),
+      );
+      const clipped = issues.filter((i) => i.type === 'out-of-viewport');
+      expect(clipped).toHaveLength(1);
+      expect(clipped[0].selector).toBe('#wide-banner');
+    });
   });
 
   describe('R5 元素遮挡', () => {
@@ -197,6 +255,30 @@ describe('规则引擎', () => {
       const modalOverlap: OverlapCandidate = { ...overlap, coveringKind: 'modal', selector: '.ant-modal-root h1' };
       const toastOverlap: OverlapCandidate = { ...overlap, coveringKind: 'toast', selector: '.ant-message' };
       const issues = runRules(ctx({ overlaps: [modalOverlap, toastOverlap, overlap] }));
+      const overlaps = issues.filter((i) => i.type === 'overlap');
+      expect(overlaps).toHaveLength(1);
+      expect(overlaps[0].selector).toBe('#under');
+    });
+
+    it('表格内滚动/固定列造成的重叠不报', () => {
+      const tableOverlap: OverlapCandidate = {
+        ...overlap,
+        selector: 'table > thead > tr > th',
+        text: '项目阶段',
+        coveredBy: { selector: 'table > thead > tr > th', tag: 'th', text: '操作', position: 'sticky', zIndex: '2' },
+        tableLayout: true,
+      };
+      expect(typesOf(runRules(ctx({ overlaps: [tableOverlap] })))).not.toContain('overlap');
+    });
+
+    it('表格重叠与真实浮层遮挡混入时只报真实遮挡', () => {
+      const tableOverlap: OverlapCandidate = {
+        ...overlap,
+        selector: 'tbody .stage',
+        text: '第1阶段',
+        tableLayout: true,
+      };
+      const issues = runRules(ctx({ overlaps: [tableOverlap, overlap] }));
       const overlaps = issues.filter((i) => i.type === 'overlap');
       expect(overlaps).toHaveLength(1);
       expect(overlaps[0].selector).toBe('#under');

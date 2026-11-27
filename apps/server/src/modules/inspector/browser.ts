@@ -1,4 +1,5 @@
 import { chromium, type Browser, type BrowserContext } from 'playwright';
+import type { StorageState } from '@uiai/shared';
 import { config } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 
@@ -38,12 +39,27 @@ export async function getBrowser(): Promise<Browser> {
   }
 }
 
-export async function createContext(): Promise<BrowserContext> {
+export async function createContext(storageState?: StorageState): Promise<BrowserContext> {
   const b = await getBrowser();
+  // Playwright 要求 Cookie 字段齐全；插件侧未提供的按无过期/非安全默认补齐
+  const state = storageState
+    ? {
+        cookies: storageState.cookies.map((cookie) => ({
+          ...cookie,
+          expires: cookie.expires ?? -1,
+          httpOnly: cookie.httpOnly ?? false,
+          secure: cookie.secure ?? false,
+          sameSite: cookie.sameSite ?? ('Lax' as const),
+        })),
+        origins: storageState.origins,
+      }
+    : undefined;
+
   return b.newContext({
     viewport: { width: 1440, height: 900 },
     locale: 'zh-CN',
     ignoreHTTPSErrors: true,
+    ...(state ? { storageState: state } : {}),
     // 用固定 UA 之外的默认值，避免站点按 UA 分支
   });
 }

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+﻿import { z } from 'zod';
 
 /**
  * req#1 增强能力的共享契约：交互步骤、接口期望结构、视觉比对配置。
@@ -28,7 +28,7 @@ export const VISUAL_DEFAULT_MIN_CLUSTER_PIXELS = 300;
 
 /* ---------------------------------- 枚举 ---------------------------------- */
 
-export const INTERACTION_STEP_TYPES = ['click', 'submit'] as const;
+export const INTERACTION_STEP_TYPES = ['click', 'fill', 'submit'] as const;
 export type InteractionStepType = (typeof INTERACTION_STEP_TYPES)[number];
 
 /** 期望信号：any=任一信号即视为有响应；其余为指定信号 */
@@ -63,9 +63,11 @@ export const InteractionStepSchema = z
   .object({
     /** click=低风险点击；submit=表单提交，需项目显式启用 */
     type: z.enum(INTERACTION_STEP_TYPES),
-    selector: z.string().trim().min(1, '选择器不能为空').max(300, '选择器长度不能超过 300'),
+    selector: z.string().trim().min(1, '选择器不能为空').max(1000, '选择器长度不能超过 1000'),
     /** 报告中展示的步骤名称 */
     label: z.string().trim().max(60, '步骤名称长度不能超过 60').optional(),
+    /** fill 步骤写入的固定测试值 */
+    value: z.string().trim().max(200, '填写值长度不能超过 200').optional(),
     /** 必填，必须与项目 routes[].path 完全一致 */
     routePath: z.string().trim().min(1, '所属页面路径不能为空').max(500, '页面路径长度不能超过 500'),
     expect: z.enum(INTERACTION_EXPECT_SIGNALS).default('any'),
@@ -82,6 +84,27 @@ export const InteractionStepSchema = z
         code: z.ZodIssueCode.custom,
         path: ['selector'],
         message: '选择器命中危险动作（删除/支付/审批/退出类），禁止配置',
+      });
+    }
+    if (step.type === 'fill' && !step.value?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['value'],
+        message: 'fill 步骤必须提供填写值',
+      });
+    }
+    if (step.type !== 'fill' && step.value !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['value'],
+        message: '只有 fill 步骤可以配置填写值',
+      });
+    }
+    if (step.value && isDangerousStepText(step.value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['value'],
+        message: '填写值命中危险动作，禁止配置',
       });
     }
     if (isDangerousStepText(step.routePath)) {
@@ -166,7 +189,8 @@ export type VisualDiffStatus = (typeof VISUAL_DIFF_STATUSES)[number];
  * 跳过原因（page_results.visual_diff.reason）：
  * disabled=全局或项目关闭；dimension_mismatch=与基线尺寸不同；
  * decode_error=PNG 解码失败；baseline_unreadable=基线文件读取失败；
- * probe_error=空白页创建/脚本执行失败；timeout=比对超过 5s。
+ * probe_error=空白页创建/脚本执行失败；timeout=比对超过 5s；
+ * state_variant=同 URL 状态变体，现有按路径的基线无法区分。
  */
 export const VISUAL_DIFF_SKIP_REASONS = [
   'disabled',
@@ -175,6 +199,8 @@ export const VISUAL_DIFF_SKIP_REASONS = [
   'baseline_unreadable',
   'probe_error',
   'timeout',
+  'adhoc_not_compared',
+  'state_variant',
 ] as const;
 export type VisualDiffSkipReason = (typeof VISUAL_DIFF_SKIP_REASONS)[number];
 
@@ -402,7 +428,7 @@ export const InteractionStepLogSchema = z.object({
   stepIndex: z.number().int().min(0),
   type: z.enum(INTERACTION_STEP_TYPES),
   label: z.string().max(60).optional(),
-  selector: z.string().max(300),
+  selector: z.string().max(1000),
   routePath: z.string().max(500),
   outcome: z.enum(STEP_OUTCOMES),
   signals: InteractionSignalsSchema.optional(),

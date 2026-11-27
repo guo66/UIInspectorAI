@@ -113,7 +113,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { DataBoard, Document, Folder, Menu, VideoPlay, Warning } from '@element-plus/icons-vue';
+import { DataBoard, Document, Folder, Menu, VideoPlay } from '@element-plus/icons-vue';
 import { systemApi, type HealthPayload } from '@/api/projects';
 
 const route = useRoute();
@@ -122,7 +122,7 @@ const menus = [
   { path: '/', label: '概览', icon: DataBoard },
   { path: '/projects', label: '项目管理', icon: Folder },
   { path: '/inspections', label: '巡检任务', icon: VideoPlay },
-  { path: '/issues', label: '异常列表', icon: Warning },
+  // 异常列表不进入主导航，仍可从巡检报告的「看证据」进入
   // 列表页导航名与 h1 一致：/reports 的 h1 是「报告列表」，详情 /reports/:id 才是「巡检报告」
   { path: '/reports', label: '报告列表', icon: Document },
 ];

@@ -6,6 +6,10 @@ import { THRESHOLDS } from './types.js';
  * R4 元素超出视口（被裁切）。
  * 与 R2 的分工：R2 负责"页面整体出现横向滚动"，R4 负责"父容器 overflow 裁掉了元素"
  * —— 此时文档 scrollWidth 未变，但元素 rect 已超出视口。
+ *
+ * 判定标准是"界面上看不到的内容"：
+ * - 能通过横向滚动条查看的不算异常（滚动容器祖先、表格表头/表体联动滚动）；
+ * - 纯装饰容器（无文字/图片/控件）被裁切没有信息损失，不算异常。
  */
 export const elementOutOfViewportRule: Rule = {
   id: RULE_IDS.elementOutOfViewport,
@@ -17,7 +21,11 @@ export const elementOutOfViewportRule: Rule = {
     if (dom.scrollWidth - dom.clientWidth > THRESHOLDS.overflowTolerance) return [];
 
     const clipped = dom.overflowElements.filter(
-      (el) => el.right > dom.clientWidth + THRESHOLDS.outOfViewportTolerance || el.left < -THRESHOLDS.outOfViewportTolerance,
+      (el) =>
+        el.hasContent !== false &&
+        el.reachableByScroll !== true &&
+        (el.right > dom.clientWidth + THRESHOLDS.outOfViewportTolerance ||
+          el.left < -THRESHOLDS.outOfViewportTolerance),
     );
     if (clipped.length === 0) return [];
 

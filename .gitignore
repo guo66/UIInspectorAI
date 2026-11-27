@@ -21,6 +21,9 @@ npm-debug.log*
 Thumbs.db
 *.tsbuildinfo
 
+# 探针临时截图（真实系统页面，禁止入库）
+/probe-*.png
+
 # 巡检运行数据与临时目录（含真实页面截图与凭据库副本，禁止入库）
 /data-eval/
 /storage-eval/

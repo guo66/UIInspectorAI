@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Page } from 'playwright';
-import type { ApiResponseSample, ConsoleEntry, DomSummary, NetworkEntry } from '@uiai/shared';
+import type { ApiResponseSample, ConsoleEntry, DomSummary, NetworkEntry, OverlapCandidate } from '@uiai/shared';
 import { redactText } from '../../lib/redact.js';
 import { bucketDir, toRelativeStoragePath, writeStorageFile } from '../../lib/storage.js';
 
@@ -233,24 +233,136 @@ const DOM_SUMMARY_SCRIPT = `(() => {
 
   var viewportWidth = window.innerWidth;
 
-  var overflowElements = all
+  /** 自身即承载内容的标签：图片/媒体/表单控件没有文字，也要参与超出视口判定 */
+  var CONTENT_TAGS = {
+    IMG: 1, SVG: 1, VIDEO: 1, CANVAS: 1, IFRAME: 1, INPUT: 1, SELECT: 1,
+    TEXTAREA: 1, BUTTON: 1, A: 1, PICTURE: 1, OBJECT: 1, EMBED: 1
+  };
+
+  /** 元素是否承载可见内容；纯装饰/结构容器（col、colgroup、背景层）不算 */
+  function hasContent(el) {
+    if (CONTENT_TAGS[el.tagName] === 1) return true;
+    return (el.textContent || '').trim().length > 0;
+  }
+
+  /** 横向可滚动容器：overflow-x 允许滚动且内容确实更宽 */
+  function isHScrollable(el) {
+    if (!el || !el.tagName) return false;
+    var overflowX = getComputedStyle(el).overflowX;
+    if (overflowX !== 'auto' && overflowX !== 'scroll' && overflowX !== 'overlay') return false;
+    return el.scrollWidth > el.clientWidth + 2;
+  }
+
+  /** 表格列数：优先取 colgroup，其次取首行单元格 */
+  function columnCount(table) {
+    var cols = table.querySelectorAll('col').length;
+    if (cols > 0) return cols;
+    var firstRow = table.querySelector('tr');
+    return firstRow ? firstRow.children.length : 0;
+  }
+
+  /** 两个 table 的列数是否一致：表头/表体是同一张逻辑表的两个容器 */
+  function sameColumns(a, b) {
+    var count = columnCount(a);
+    return count > 0 && count === columnCount(b);
+  }
+
+  /**
+   * 超出部分能否通过横向滚动条查看。
+   * 1) 自身祖先为横向滚动容器：滚动即可看到，不算异常；
+   * 2) 表格控件的表头表体是两套容器（antd/Element Plus：表头 overflow:hidden、表体
+   *    overflow:auto 且滚动同步），表头元素走不到滚动容器，需按表格包裹层判断。
+   */
+  function reachableByScroll(el) {
+    var node = el.parentElement;
+    for (var depth = 0; node && depth < 8; depth += 1) {
+      if (isHScrollable(node)) return true;
+      node = node.parentElement;
+    }
+
+    var table = el.closest ? el.closest('table') : null;
+    if (!table) return false;
+    var cursor = table;
+    for (var level = 0; cursor && level < 4; level += 1) {
+      var parent = cursor.parentElement;
+      if (!parent) break;
+      for (var i = 0; i < parent.children.length; i += 1) {
+        var sibling = parent.children[i];
+        if (sibling === cursor || !isHScrollable(sibling)) continue;
+        // 只认列结构一致的兄弟表格，避免把无关滚动区当成表格自带的滚动条
+        var siblingTable = sibling.querySelector('table');
+        if (siblingTable && sameColumns(table, siblingTable)) return true;
+      }
+      cursor = parent;
+    }
+    return false;
+  }
+
+  var overflowing = all
     .filter(isVisible)
     .map(function (el) { return { el: el, rect: el.getBoundingClientRect() }; })
     .filter(function (x) { return x.rect.right > viewportWidth + 1 || x.rect.left < -1; })
-    .slice(0, 10)
     .map(function (x) {
       return {
-        tag: x.el.tagName.toLowerCase(),
-        id: x.el.id || undefined,
-        cls: (x.el.className || '').toString().trim().slice(0, 120) || undefined,
-        selector: selectorOf(x.el),
+        el: x.el,
         left: Math.round(x.rect.left),
-        right: Math.round(x.rect.right)
+        right: Math.round(x.rect.right),
+        hasContent: hasContent(x.el)
       };
     });
 
+  // 只保留最外层承载内容的元素：整张表格越界时不逐列/逐格重复上报；
+  // 无内容的装饰祖先不遮蔽有内容的子元素，避免背景层把真实裁切藏起来
+  var outermost = [];
+  for (var i = 0; i < overflowing.length; i += 1) {
+    var candidate = overflowing[i];
+    var nested = false;
+    for (var j = 0; j < outermost.length; j += 1) {
+      if (outermost[j].hasContent && outermost[j].el !== candidate.el && outermost[j].el.contains(candidate.el)) {
+        nested = true;
+        break;
+      }
+    }
+    if (!nested) outermost.push(candidate);
+  }
+
+  var overflowElements = outermost.slice(0, 20).map(function (x) {
+    return {
+      tag: x.el.tagName.toLowerCase(),
+      id: x.el.id || undefined,
+      cls: (x.el.className || '').toString().trim().slice(0, 120) || undefined,
+      selector: selectorOf(x.el),
+      left: x.left,
+      right: x.right,
+      hasContent: x.hasContent,
+      reachableByScroll: reachableByScroll(x.el)
+    };
+  });
+
+  /**
+   * 图片加载失败是否无需上报：
+   * - 未指定 src/srcset：占位槽位（等待数据填充），本来就没有图片要加载；
+   * - 空白/无意义地址（about:blank、javascript:）同样没有真实加载；
+   * - 祖先 display:none / visibility:hidden：隐藏模板或未展开弹窗里的图片，用户看不到。
+   * 已设置默认图/占位图的图片由浏览器完成替换后 naturalWidth > 0，天然不会被列入。
+   */
+  function isHandledImage(img) {
+    var src = (img.getAttribute('src') || '').trim();
+    var srcset = (img.getAttribute('srcset') || '').trim();
+    if (!src && !srcset) return true;
+    if (/^(about:blank|javascript:)/i.test(src)) return true;
+
+    var node = img;
+    for (var depth = 0; node && node.nodeType === 1 && depth < 8; depth += 1) {
+      var style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden') return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
   var brokenImages = Array.prototype.slice.call(document.images)
-    .filter(function (img) { return img.complete && img.naturalWidth === 0; })
+    .filter(function (img) { return img.complete && img.naturalWidth === 0 && !isHandledImage(img); })
     .map(function (img) { return img.currentSrc || img.src; })
     .slice(0, 10);
 
@@ -294,19 +406,6 @@ export async function collectDomSummary(page: Page): Promise<DomSummary> {
 }
 
 /** 元素遮挡候选：利用 elementsFromPoint 的堆叠序，找出“被其他元素压住的文字块” */
-export interface OverlapCandidate {
-  selector: string;
-  tag: string;
-  text: string;
-  coveredBy: { selector: string; tag: string; text: string; position: string; zIndex: string };
-  bbox: { x: number; y: number; width: number; height: number };
-  /**
-   * 覆盖者的浮层类型。非 null 表示属于"系统通知/弹出类"浮层（弹窗、抽屉、通知、toast、
-   * 气泡、下拉、侧栏等），它们覆盖页面是预期行为，不应报成元素遮挡。
-   */
-  coveringKind?: string | null;
-}
-
 const OVERLAP_SCRIPT = `(() => {
   function selectorOf(el) {
     if (!el || !el.tagName) return '';
@@ -405,6 +504,11 @@ const OVERLAP_SCRIPT = `(() => {
     var text = (el.innerText || '').trim();
     if (text.length < 2) continue;
 
+    // 表格内滚动/固定列（sticky）压住单元格属正常布局：表体滚动、表头与表体同步滚动
+    var coveredTable = el.closest ? el.closest('table') : null;
+    var coveringTable = top.closest ? top.closest('table') : null;
+    var tableLayout = !!(coveredTable && (coveredTable === coveringTable || topStyle.position === 'sticky'));
+
     out.push({
       selector: selectorOf(el),
       tag: el.tagName.toLowerCase(),
@@ -422,7 +526,8 @@ const OVERLAP_SCRIPT = `(() => {
         width: Math.round(rect.width),
         height: Math.round(rect.height)
       },
-      coveringKind: overlayKind(top)
+      coveringKind: overlayKind(top),
+      tableLayout: tableLayout
     });
   }
   return out;

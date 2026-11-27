@@ -18,6 +18,8 @@
 | 后端 | Node.js 24 + TypeScript + Fastify 5 + Zod（`apps/server`） |
 | 共享契约 | Zod Schema / 类型 / 常量（`packages/shared`） |
 | 浏览器自动化 | Playwright，默认使用系统 Edge（`channel: 'msedge'`），不下载 Chromium |
+| 浏览器插件 | Edge MV3（`apps/extension`），单页采集后调用本地 `/api/extension/*`；构建 `npm run build:extension` |
+| 页面内采集 | `packages/browser-collector`（DOM 摘要/遮挡候选），插件与服务端共用口径 |
 | 数据库 | SQLite（better-sqlite3），文件 `data/inspector.db` |
 | 文件存储 | 本地 `storage/` |
 
@@ -28,11 +30,12 @@
 | `npm install` | 安装三个 workspace 的依赖 |
 | `npm run dev` | 并行启动后端与前端（前端 Vite，后端 Fastify） |
 | `npm run dev:server` / `npm run dev:web` / `npm run start:server` | 单独启动 |
-| `npm run typecheck` | 三个 workspace 类型检查 |
+| `npm run typecheck` | 全部 workspace 类型检查（含插件与采集包） |
 | `npm run build` | 构建前端生产包 |
+| `npm run build:extension` | 构建 Edge 插件到 `apps/extension/dist` |
 | `npm run test` | 规则引擎与 AI 层单元测试（Vitest） |
 
-环境变量见 `.env.example`（模板）与 `.env`（本机，禁止提交）：`PORT`、`HOST`、`DATA_DIR`、`STORAGE_DIR`、`CONFIG_SECRET`、`ALLOWED_HOSTS`、`AI_ENABLED`、`AI_PROVIDER`、`AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_MS`、`AI_MAX_RETRIES`、`AI_CONCURRENCY`、`BROWSER_CHANNEL`、`HEADLESS`、`NAV_TIMEOUT_MS`、`PAGE_SETTLE_MS`。req#1 新增（随任务实施登记）：`INTERACTION_ENABLED`（默认 true）、`VISUAL_COMPARE_ENABLED`（默认 true）、`INTERACTION_MAX_STEPS_PER_PAGE`（默认 5）。
+环境变量见 `.env.example`（模板）与 `.env`（本机，禁止提交）：`PORT`、`HOST`、`DATA_DIR`、`STORAGE_DIR`、`CONFIG_SECRET`、`ALLOWED_HOSTS`、`AI_ENABLED`、`AI_PROVIDER`、`AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_MS`、`AI_MAX_RETRIES`、`AI_CONCURRENCY`、`BROWSER_CHANNEL`、`HEADLESS`、`NAV_TIMEOUT_MS`、`PAGE_SETTLE_MS`。req#1 新增（随任务实施登记）：`INTERACTION_ENABLED`（默认 true）、`VISUAL_COMPARE_ENABLED`（默认 true）、`INTERACTION_MAX_STEPS_PER_PAGE`（默认 5）。插件通道新增：`EXTENSION_ENABLED`（默认 true）、`EXTENSION_TOKEN`（为空时自动生成到 `data/extension-token`）、`EXTENSION_SESSION_TTL_MS`（默认 600000）。
 
 端口：后端默认 `127.0.0.1:3001`，前端 Vite 默认 5173 并通过 `/api` 代理；演示靶站默认 `MOCK_PORT=18003`（不使用 4000，启动前检测占用，冲突即报错退出）。成员工作区分配后端 18001、前端 18000、浏览器调试 18002；本轮验证命令使用 `SMOKE_BASE=http://127.0.0.1:18001`、`MOCK_BASE=http://127.0.0.1:18003`。成员工作区另有引擎分配的数据目录，接入方式见 [工作区资源清单](#测试环境与资源清单)。
 
@@ -58,10 +61,25 @@
 | GET/POST | `/api/projects`、`/api/projects/:id` | 项目 CRUD，密码只回 `hasPassword` |
 | POST | `/api/projects/:id/inspections` | 发起巡检，202 返回 `inspectionId` |
 | GET | `/api/inspections/:id`、`/progress`、`/report`、`/report/export` | 任务、进度、报告、导出 |
+| GET | `/api/projects/:id/plans`、`/plans/active` | 巡检方案版本历史与当前执行方案（无方案时按 routes 自动生成） |
+| POST | `/api/projects/:id/plans/discover` | 按项目登录配置只读扫描首页链接 + 受限菜单点击，生成草稿方案（可带 `storageState`） |
+| POST | `/api/projects/:id/plans/discover-interactions` | 枚举安全按钮：URL 变化并入页面，同 URL 变化记为页面状态（弹窗/Tab/筛选） |
+| POST | `/api/projects/:id/element-candidates` | 返回页面可见的按钮/链接/Tab，供手动添加交互时按名称选择 |
+| PUT | `/api/projects/:id/plans/:planId` | 编辑草稿：改名/启停/页面步骤/提交开关，页面身份与 path 不变 |
+| POST | `/api/projects/:id/plans/:planId/activate` | 切换执行方案（旧版本归档） |
 | GET | `/api/issues`、`/api/issues/:id` | 异常列表（按 inspectionId/projectId/severity/type 过滤）与详情 |
 | POST | `/api/issues/:id/diagnose` | 手动重跑 AI 诊断 |
 | GET | `/api/pages/:id` | 页面结果（截图地址、console/network、DOM 摘要） |
 | GET | `/api/files/screenshot/:pageResultId`、`/snapshot/:pageResultId` | 截图与 DOM 快照 |
+
+插件通道（P0 已实现；鉴权头 `X-UIAI-EXT-TOKEN`）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/extension/ping` | 连接探测；返回 API 版本、AI 状态与白名单 |
+| GET | `/api/extension/site-context?url=` | 按页面 origin 返回项目、页面清单与上次全量巡检 |
+| POST | `/api/extension/adhoc-inspections` | 单页采集上报（截图 ≤8MB 请求体），同步跑规则并返回 issues |
+| POST | `/api/extension/full-inspections` | 插件导出 `storageState` 后发起全量；登录态只驻留任务内存，队列等待超 `EXTENSION_SESSION_TTL_MS` 判过期 |
 
 req#1 增量（方案见 [req-01 总体设计](../design/req-01-inspection-enhancement.md) §6，随任务实施后更新本文实测状态）：
 
